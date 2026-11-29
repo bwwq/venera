@@ -63,52 +63,51 @@ class _LocalComicsPageState extends State<LocalComicsPage> {
     super.dispose();
   }
 
-  void sort() {
-    showDialog(
-      context: context,
-      builder: (context) {
-        return StatefulBuilder(builder: (context, setState) {
-          return ContentDialog(
-            title: "Sort".tl,
-            content: RadioGroup<LocalSortType>(
-              groupValue: sortType,
-              onChanged: (v) {
-                setState(() {
-                  sortType = v ?? sortType;
-                });
-              },
-              child: Column(
-                children: [
-                  RadioListTile<LocalSortType>(
-                    title: Text("Name".tl),
-                    value: LocalSortType.name,
-                  ),
-                  RadioListTile<LocalSortType>(
-                    title: Text("Date".tl),
-                    value: LocalSortType.timeAsc,
-                  ),
-                  RadioListTile<LocalSortType>(
-                    title: Text("Date Desc".tl),
-                    value: LocalSortType.timeDesc,
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              FilledButton(
-                onPressed: () {
-                  appdata.implicitData["local_sort"] = sortType.value;
-                  appdata.writeImplicitData();
-                  Navigator.pop(context);
-                  update();
-                },
-                child: Text("Confirm".tl),
-              ),
-            ],
-          );
-        });
-      },
+  void _applySort(LocalSortType nextSort) {
+    if (sortType == nextSort) return;
+    sortType = nextSort;
+    appdata.implicitData["local_sort"] = sortType.value;
+    appdata.writeImplicitData();
+    update();
+  }
+
+  Widget _buildSortMenu() {
+    Widget buildItem(LocalSortType type, String label) {
+      final selected = sortType == type;
+      return Row(
+        children: [
+          SizedBox(
+            width: 22,
+            child: selected ? const Icon(Icons.check, size: 16) : null,
+          ),
+          Text(label),
+        ],
+      );
+    }
+
+    return PopupMenuButton<LocalSortType>(
+      tooltip: "Sort".tl,
+      icon: const Icon(Icons.sort),
+      onSelected: _applySort,
+      itemBuilder: (context) => [
+        PopupMenuItem(
+          value: LocalSortType.name,
+          child: buildItem(LocalSortType.name, "Name".tl),
+        ),
+        PopupMenuItem(
+          value: LocalSortType.timeDesc,
+          child: buildItem(LocalSortType.timeDesc, "Date Desc".tl),
+        ),
+        PopupMenuItem(
+          value: LocalSortType.timeAsc,
+          child: buildItem(LocalSortType.timeAsc, "Date".tl),
+        ),
+      ],
     );
+  }
+
+  void _openStorageRootFolder() {
+    launchUrlString("file://${LocalManager().path}");
   }
 
   Widget buildMultiSelectMenu() {
@@ -209,13 +208,15 @@ class _LocalComicsPageState extends State<LocalComicsPage> {
           },
         ),
       ),
-      Tooltip(
-        message: "Sort".tl,
-        child: IconButton(
-          icon: const Icon(Icons.sort),
-          onPressed: sort,
+      _buildSortMenu(),
+      if (App.isDesktop)
+        Tooltip(
+          message: "Open Storage Folder".tl,
+          child: IconButton(
+            icon: const Icon(Icons.folder_open_outlined),
+            onPressed: _openStorageRootFolder,
+          ),
         ),
-      ),
       Tooltip(
         message: "Downloading".tl,
         child: IconButton(
@@ -252,7 +253,7 @@ class _LocalComicsPageState extends State<LocalComicsPage> {
               ),
               title: multiSelectMode
                   ? Text(selectedComics.length.toString())
-                  : Text("Local".tl),
+                  : Text("${"Local".tl} (${comics.length})"),
               actions: multiSelectMode ? selectActions : normalActions,
             )
           else if (searchMode)
@@ -329,6 +330,16 @@ class _LocalComicsPageState extends State<LocalComicsPage> {
                   text: "Open Folder".tl,
                   onClick: () {
                     openComicFolder(c as LocalComic);
+                  },
+                ),
+                MenuEntry(
+                  icon: Icons.chrome_reader_mode_outlined,
+                  text: "View Detail".tl,
+                  onClick: () {
+                    context.to(() => ComicPage(
+                          id: c.id,
+                          sourceKey: c.sourceKey,
+                        ));
                   },
                 ),
                 MenuEntry(

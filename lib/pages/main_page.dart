@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:venera/foundation/appdata.dart';
+import 'package:venera/foundation/local.dart';
+import 'package:venera/network/download.dart';
 import 'package:venera/pages/categories_page.dart';
+import 'package:venera/pages/downloading_page.dart';
 import 'package:venera/pages/search_page.dart';
 import 'package:venera/pages/settings/settings_page.dart';
 import 'package:venera/utils/translations.dart';
@@ -23,6 +27,10 @@ class _MainPageState extends State<MainPage> {
 
   GlobalKey<NavigatorState>? _navigatorKey;
 
+  final _naviPaneKey = GlobalKey<NaviPaneState>();
+
+  DownloadTask? _observedFirstTask;
+
   void to(Widget Function() widget, {bool preventDuplicate = false}) async {
     if (preventDuplicate) {
       var page = widget();
@@ -35,13 +43,42 @@ class _MainPageState extends State<MainPage> {
     _navigatorKey!.currentContext!.pop();
   }
 
+  void _syncDownloadListener() {
+    final currentFirst = LocalManager().downloadingTasks.firstOrNull;
+    if (currentFirst != _observedFirstTask) {
+      _observedFirstTask?.removeListener(_onDownloadStateChanged);
+      _observedFirstTask = currentFirst;
+      _observedFirstTask?.addListener(_onDownloadStateChanged);
+    }
+  }
+
+  void _onDownloadStateChanged() {
+    _syncDownloadListener();
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  void _openDownloadingPage() {
+    showPopUpWidget(context, const DownloadingPage());
+  }
+
   @override
   void initState() {
     _observer = NaviObserver();
     _navigatorKey = GlobalKey();
     App.mainNavigatorKey = _navigatorKey;
     index = int.tryParse(appdata.settings['initialPage'].toString()) ?? 0;
+    LocalManager().addListener(_onDownloadStateChanged);
+    _syncDownloadListener();
     super.initState();
+  }
+
+  @override
+  void dispose() {
+    LocalManager().removeListener(_onDownloadStateChanged);
+    _observedFirstTask?.removeListener(_onDownloadStateChanged);
+    super.dispose();
   }
 
   final _pages = [
@@ -61,7 +98,19 @@ class _MainPageState extends State<MainPage> {
 
   @override
   Widget build(BuildContext context) {
-    return NaviPane(
+    final tasks = LocalManager().downloadingTasks;
+    final hasError = tasks.any((t) => t.isError);
+    final isRunning = tasks.isNotEmpty && !tasks.first.isPaused && !tasks.first.isError;
+    final colorScheme = Theme.of(context).colorScheme;
+    final String? downloadBadge = tasks.isEmpty ? null : '${tasks.length}';
+    final Color downloadBadgeColor = hasError
+        ? colorScheme.error
+        : isRunning
+            ? colorScheme.primary
+            : colorScheme.outline;
+
+    Widget content = NaviPane(
+      key: _naviPaneKey,
       initialPage: index,
       observer: _observer,
       navigatorKey: _navigatorKey!,
@@ -93,7 +142,7 @@ class _MainPageState extends State<MainPage> {
         });
       },
       paneActions: [
-        if(index != 0)
+        if (index != 0)
           PaneActionEntry(
             icon: Icons.search,
             label: "Search".tl,
@@ -102,16 +151,55 @@ class _MainPageState extends State<MainPage> {
             },
           ),
         PaneActionEntry(
+          icon: hasError
+              ? Icons.download_for_offline_outlined
+              : Icons.download_outlined,
+          label: "Downloading".tl,
+          badge: downloadBadge,
+          badgeColor: downloadBadgeColor,
+          onTap: _openDownloadingPage,
+        ),
+        PaneActionEntry(
           icon: Icons.settings,
           label: "Settings".tl,
           onTap: () {
             to(() => const SettingsPage(), preventDuplicate: true);
           },
-        )
+        ),
       ],
       pageBuilder: (index) {
         return _pages[index];
       },
     );
+
+    if (App.isDesktop) {
+      content = CallbackShortcuts(
+        bindings: <ShortcutActivator, VoidCallback>{
+          const SingleActivator(LogicalKeyboardKey.keyK, control: true): () {
+            to(() => const SearchPage(), preventDuplicate: true);
+          },
+          const SingleActivator(LogicalKeyboardKey.keyJ, control: true):
+              _openDownloadingPage,
+          const SingleActivator(LogicalKeyboardKey.digit1, control: true): () {
+            _naviPaneKey.currentState?.updatePage(0);
+          },
+          const SingleActivator(LogicalKeyboardKey.digit2, control: true): () {
+            _naviPaneKey.currentState?.updatePage(1);
+          },
+          const SingleActivator(LogicalKeyboardKey.digit3, control: true): () {
+            _naviPaneKey.currentState?.updatePage(2);
+          },
+          const SingleActivator(LogicalKeyboardKey.digit4, control: true): () {
+            _naviPaneKey.currentState?.updatePage(3);
+          },
+        },
+        child: Focus(
+          autofocus: true,
+          child: content,
+        ),
+      );
+    }
+
+    return content;
   }
 }

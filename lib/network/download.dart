@@ -44,6 +44,9 @@ abstract class DownloadTask with ChangeNotifier {
 
   String get message;
 
+  /// Compact progress counter shown even while paused/queued (e.g. "72/145").
+  String get progressText => "";
+
   /// root path for the comic. If null, the task is not scheduled.
   String? path;
 
@@ -141,6 +144,10 @@ class ImagesDownloadTask extends DownloadTask with _TransferSpeedMixin {
 
   @override
   String get message => _message;
+
+  @override
+  String get progressText =>
+      _totalCount == 0 ? "" : "$_downloadedCount/$_totalCount";
 
   void _cancelPendingImageTasks() {
     var shouldRemove = <int>[];
@@ -893,6 +900,11 @@ class ArchiveDownloadTask extends DownloadTask {
 
   @override
   String get message => _message;
+
+  @override
+  String get progressText => _expectedBytes == 0
+      ? ""
+      : "${bytesToReadableString(_currentBytes)}/${bytesToReadableString(_expectedBytes)}";
 
   int _currentBytes = 0;
 

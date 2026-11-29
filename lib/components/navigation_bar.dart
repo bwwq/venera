@@ -21,10 +21,16 @@ class PaneActionEntry {
 
   VoidCallback onTap;
 
+  String? badge;
+
+  Color? badgeColor;
+
   PaneActionEntry({
     required this.label,
     required this.icon,
     required this.onTap,
+    this.badge,
+    this.badgeColor,
   });
 }
 
@@ -245,8 +251,30 @@ class NaviPaneState extends State<NaviPane>
     );
   }
 
+  late final List<Widget?> _cachedPages =
+      List<Widget?>.filled(widget.paneItems.length, null);
+
   Widget buildMainViewContent() {
-    return widget.pageBuilder(currentPage);
+    _cachedPages[currentPage] ??= widget.pageBuilder(currentPage);
+    return IndexedStack(
+      index: currentPage,
+      children: List<Widget>.generate(
+        _cachedPages.length,
+        (i) => _cachedPages[i] ?? const SizedBox.shrink(),
+      ),
+    );
+  }
+
+  Widget _buildActionIcon(BuildContext context, PaneActionEntry action) {
+    final icon = Icon(action.icon);
+    if (action.badge == null || action.badge!.isEmpty) {
+      return icon;
+    }
+    return Badge(
+      label: Text(action.badge!),
+      backgroundColor: action.badgeColor ?? Theme.of(context).colorScheme.primary,
+      child: icon,
+    );
   }
 
   Widget buildTop() {
@@ -266,7 +294,7 @@ class NaviPaneState extends State<NaviPane>
               Tooltip(
                 message: action.label,
                 child: IconButton(
-                  icon: Icon(action.icon),
+                  icon: _buildActionIcon(context, action),
                   onPressed: action.onTap,
                 ),
               ),
@@ -414,19 +442,60 @@ class _PaneActionWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final icon = Icon(entry.icon);
-    return InkWell(
-      onTap: entry.onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        height: 38,
-        child: showTitle
-            ? Row(
-                children: [icon, const SizedBox(width: 12), Text(entry.label)],
-              )
-            : Align(alignment: Alignment.centerLeft, child: icon),
+    final colorScheme = Theme.of(context).colorScheme;
+    final hasBadge = entry.badge != null && entry.badge!.isNotEmpty;
+    final badgeColor = entry.badgeColor ?? colorScheme.primary;
+    final icon = hasBadge && !showTitle
+        ? Badge(
+            label: Text(entry.badge!),
+            backgroundColor: badgeColor,
+            child: Icon(entry.icon),
+          )
+        : Icon(entry.icon);
+    return Tooltip(
+      message: showTitle ? '' : entry.label,
+      child: InkWell(
+        onTap: entry.onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          height: 38,
+          child: showTitle
+              ? Row(
+                  children: [
+                    icon,
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        entry.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (hasBadge)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: badgeColor,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          entry.badge!,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: colorScheme.onPrimary,
+                          ),
+                        ),
+                      ),
+                  ],
+                )
+              : Align(alignment: Alignment.centerLeft, child: icon),
+        ),
       ),
     ).paddingVertical(4);
   }
@@ -664,10 +733,7 @@ class _NaviMainViewState extends State<_NaviMainView> {
           child: MediaQuery.removePadding(
             context: context,
             removeTop: shouldShowAppBar,
-            child: AnimatedSwitcher(
-              duration: _fastAnimationDuration,
-              child: state.buildMainViewContent(),
-            ),
+            child: state.buildMainViewContent(),
           ),
         ),
         if (shouldShowAppBar)
