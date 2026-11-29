@@ -116,7 +116,6 @@ class _ReaderScaffoldState extends State<_ReaderScaffold> {
     setState(() {
       _isOpen = !_isOpen;
     });
-    context.reader.onScaffoldOpenChanged(_isOpen);
   }
 
   bool? rotation;
@@ -128,8 +127,14 @@ class _ReaderScaffoldState extends State<_ReaderScaffold> {
   @override
   Widget build(BuildContext context) {
     final isOnChapterCommentsPage = context.reader.isOnChapterCommentsPage;
-    return Stack(
-      children: [
+    return PopScope(
+      canPop: !_isOpen && !context.reader.isFullscreen,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+        context.reader._handleReaderBack();
+      },
+      child: Stack(
+        children: [
         Positioned.fill(
           child: AbsorbPointer(
             absorbing: context.reader.isPageAnimating,
@@ -164,6 +169,7 @@ class _ReaderScaffoldState extends State<_ReaderScaffold> {
           child: buildBottom(),
         ),
       ],
+      ),
     );
   }
 

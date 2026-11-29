@@ -41,9 +41,14 @@ class PopUpWidget<T> extends PopupRoute<T> {
   Widget buildPage(BuildContext context, Animation<double> animation,
       Animation<double> secondaryAnimation) {
     final size = MediaQuery.of(context).size;
-    final height = (size.height - 48).clamp(320.0, size.height * 0.88);
-    final bool showPopUp = size.width > 500;
-    final double popupWidth = (size.width * 0.55).clamp(500.0, 720.0);
+    final bool showPopUp = size.width > 500 && size.height > 460;
+    final double maxH = size.height * 0.88;
+    final double candidateH = size.height - 48;
+    final double height =
+        (candidateH < maxH ? candidateH : maxH).clamp(0.0, double.infinity);
+    final double rawMaxW = size.width - 32 < 720.0 ? size.width - 32 : 720.0;
+    final double upperW = rawMaxW > 480.0 ? rawMaxW : 480.0;
+    final double popupWidth = (size.width * 0.55).clamp(480.0, upperW);
     Widget body = PopupIndicatorWidget(
       child: Container(
         decoration: showPopUp
