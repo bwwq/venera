@@ -1,0 +1,36 @@
+$:
+  vscode:
+    - docker:
+        image: ubuntu:22.04
+      runner:
+        cpus: 8
+      services:
+        - vscode
+      stages:
+        - name: prepare-hint
+          script: |
+            echo "Run: bash scripts/build_android_cnb.sh to build Android Release APKs"
+
+main:
+  web_trigger_build_android:
+    - docker:
+        image: ubuntu:22.04
+      runner:
+        cpus: 16
+      stages:
+        - name: build-android-apk
+          script: |
+            chmod +x scripts/build_android_cnb.sh
+            bash scripts/build_android_cnb.sh
+
+fix/download-stability:
+  web_trigger_build_android:
+    - docker:
+        image: ubuntu:22.04
+      runner:
+        cpus: 16
+      stages:
+        - name: build-android-apk
+          script: |
+            chmod +x scripts/build_android_cnb.sh
+            bash scripts/build_android_cnb.sh

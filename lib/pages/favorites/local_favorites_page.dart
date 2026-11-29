@@ -800,9 +800,13 @@ class _LocalFavoritesPageState extends State<_LocalFavoritesPage> {
         ),
       );
     }
+    final isFavTabActive =
+        (context.findAncestorStateOfType<NaviPaneState>()?.currentPage ?? 1) ==
+            1;
     return PopScope(
-      canPop: !multiSelectMode && !searchMode,
+      canPop: !isFavTabActive || (!multiSelectMode && !searchMode),
       onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
         if (multiSelectMode) {
           setState(() {
             multiSelectMode = false;

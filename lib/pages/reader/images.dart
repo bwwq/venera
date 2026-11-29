@@ -1192,7 +1192,7 @@ class _ContinuousModeState extends State<_ContinuousMode>
 
   @override
   void handleLongPressUp(Offset location) {
-    if (!appdata.settings['enableLongPressToZoom']) {
+    if (!appdata.settings['enableLongPressToZoom'] || !isLongPressing) {
       return;
     }
     double target = photoViewController.getInitialScale!.call()!;

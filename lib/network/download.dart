@@ -110,6 +110,7 @@ class ImagesDownloadTask extends DownloadTask with _TransferSpeedMixin {
   void cancel() {
     _isRunning = false;
     LocalManager().removeTask(this);
+    LocalManager().syncDownloadService();
     var local = LocalManager().find(id, comicType);
     if (path != null) {
       if (local == null) {
@@ -174,6 +175,7 @@ class ImagesDownloadTask extends DownloadTask with _TransferSpeedMixin {
     _cancelPendingImageTasks();
     stopRecorder();
     notifyListeners();
+    LocalManager().syncDownloadService();
   }
 
   @override
@@ -208,8 +210,38 @@ class ImagesDownloadTask extends DownloadTask with _TransferSpeedMixin {
 
   var tasks = <int, _ImageDownloadWrapper>{};
 
+  Set<String> _existingChapterFiles = const {};
+
   int get _maxConcurrentTasks =>
       (appdata.settings["downloadThreads"] as num).toInt();
+
+  Directory _chapterSaveDir(int chapterIndex) {
+    if (comic!.chapters != null) {
+      return Directory(FilePath.join(
+        path!,
+        LocalManager.getChapterDirectoryName(
+          _images!.keys.elementAt(chapterIndex),
+        ),
+      ));
+    }
+    return Directory(path!);
+  }
+
+  Future<Set<String>> _loadExistingFileNames(Directory dir) async {
+    final names = <String>{};
+    try {
+      if (!await dir.exists()) {
+        await dir.create(recursive: true);
+        return names;
+      }
+      await for (var entity in dir.list()) {
+        if (entity is File) {
+          names.add(entity.name);
+        }
+      }
+    } catch (_) {}
+    return names;
+  }
 
   void _scheduleTasks() {
     if (!_isRunning) {
@@ -235,19 +267,9 @@ class ImagesDownloadTask extends DownloadTask with _TransferSpeedMixin {
           continue;
         }
       }
-      Directory saveTo;
-      if (comic!.chapters != null) {
-        saveTo = Directory(FilePath.join(
-          path!,
-          LocalManager.getChapterDirectoryName(
-            _images!.keys.elementAt(_chapter),
-          ),
-        ));
-        if (!saveTo.existsSync()) {
-          saveTo.createSync(recursive: true);
-        }
-      } else {
-        saveTo = Directory(path!);
+      Directory saveTo = _chapterSaveDir(_chapter);
+      if (comic!.chapters != null && !saveTo.existsSync()) {
+        saveTo.createSync(recursive: true);
       }
       var task = _ImageDownloadWrapper(
         this,
@@ -255,6 +277,7 @@ class ImagesDownloadTask extends DownloadTask with _TransferSpeedMixin {
         images[i],
         saveTo,
         i,
+        _existingChapterFiles,
       );
       tasks[i] = task;
       task.wait().then((task) {
@@ -294,6 +317,7 @@ class ImagesDownloadTask extends DownloadTask with _TransferSpeedMixin {
     _isRunning = true;
     notifyListeners();
     runRecorder();
+    LocalManager().syncDownloadService();
 
     if (comic == null) {
       _message = "Fetching comic info...";
@@ -451,6 +475,8 @@ class ImagesDownloadTask extends DownloadTask with _TransferSpeedMixin {
     while (_chapter < _images!.length) {
       var images = _images![_images!.keys.elementAt(_chapter)]!;
       tasks.clear();
+      _existingChapterFiles =
+          await _loadExistingFileNames(_chapterSaveDir(_chapter));
       while (_index < images.length) {
         if (!_isRunning) {
           return;
@@ -490,6 +516,9 @@ class ImagesDownloadTask extends DownloadTask with _TransferSpeedMixin {
         _index++;
         _downloadedCount++;
         _message = "$_downloadedCount/$_totalCount";
+        if (_downloadedCount % 5 == 0 || _downloadedCount == _totalCount) {
+          LocalManager().syncDownloadService();
+        }
         await LocalManager().saveCurrentDownloadingTasks();
       }
       _index = 0;
@@ -648,12 +677,15 @@ class _ImageDownloadWrapper {
 
   final Directory saveTo;
 
+  final Set<String> existingFiles;
+
   _ImageDownloadWrapper(
     this.task,
     this.chapter,
     this.image,
     this.saveTo,
     this.index,
+    this.existingFiles,
   ) {
     start();
   }
@@ -699,16 +731,27 @@ class _ImageDownloadWrapper {
 
   Future<bool> _hasValidExistingImage() async {
     for (var ext in _knownImageExts) {
-      var candidate = saveTo.joinFile("$index$ext");
+      final fileName = "$index$ext";
+      if (!existingFiles.contains(fileName)) {
+        continue;
+      }
+      var candidate = saveTo.joinFile(fileName);
       try {
-        if (!candidate.existsSync()) {
-          continue;
+        List<int> header;
+        if (saveTo is AndroidDirectory) {
+          final bytes = await candidate.readAsBytes();
+          if (bytes.length < 16) continue;
+          header = bytes.sublist(0, 16);
+        } else {
+          final raf = await candidate.open();
+          try {
+            header = await raf.read(16);
+          } finally {
+            await raf.close();
+          }
+          if (header.length < 16) continue;
         }
-        var bytes = await candidate.readAsBytes();
-        if (bytes.length < 16) {
-          continue;
-        }
-        var detected = detectFileType(bytes.sublist(0, 16));
+        var detected = detectFileType(header);
         if (detected.mime.startsWith('image/')) {
           return true;
         }

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:isolate';
 
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter/widgets.dart' show ChangeNotifier;
 import 'package:flutter_saf/flutter_saf.dart';
 import 'package:path_provider/path_provider.dart';
@@ -190,11 +191,36 @@ class LocalManager with ChangeNotifier {
 
   Directory get directory => Directory(path);
 
+  static const _androidChannel = MethodChannel('venera/method_channel');
+  bool _androidServiceRunning = false;
+
+  void syncDownloadService() {
+    if (!App.isAndroid) return;
+    final first = downloadingTasks.firstOrNull;
+    final shouldRun = first != null && !first.isPaused && !first.isError;
+    if (shouldRun) {
+      _androidServiceRunning = true;
+      _androidChannel.invokeMethod('startDownloadService', {
+        'title': first.title,
+        'content': first.progressText.isNotEmpty
+            ? '${first.progressText} (${downloadingTasks.length})'
+            : first.message,
+      }).catchError((_) {});
+    } else if (_androidServiceRunning) {
+      _androidServiceRunning = false;
+      _androidChannel.invokeMethod('stopDownloadService').catchError((_) {});
+    }
+  }
+
   void _checkNoMedia() {
     if (App.isAndroid) {
-      var file = File(FilePath.join(path, '.nomedia'));
-      if (!file.existsSync()) {
-        file.createSync();
+      try {
+        var file = File(FilePath.join(path, '.nomedia'));
+        if (!file.existsSync()) {
+          file.createSync();
+        }
+      } catch (e, s) {
+        Log.error("IO", "Failed to create .nomedia: $e", s);
       }
     }
   }
@@ -256,6 +282,13 @@ class LocalManager with ChangeNotifier {
       Log.error("IO",
           "Failed to create test file in local path: $e\nUsing default path instead.");
       path = await findDefaultPath();
+      try {
+        if (!directory.existsSync()) {
+          await directory.create(recursive: true);
+        }
+      } catch (e2, s2) {
+        Log.error("IO", "Failed to create fallback local folder: $e2", s2);
+      }
     }
   }
 
@@ -293,7 +326,7 @@ class LocalManager with ChangeNotifier {
     } catch (e, s) {
       Log.error("IO", "Failed to create local folder: $e", s);
     }
-    _checkPathValidation();
+    await _checkPathValidation();
     _checkNoMedia();
     await ComicSourceManager().ensureInit();
     restoreDownloadingTasks();
@@ -517,6 +550,8 @@ class LocalManager with ChangeNotifier {
         saveCurrentDownloadingTasks();
       }
       nextTask.resume();
+    } else {
+      syncDownloadService();
     }
   }
 
@@ -525,6 +560,7 @@ class LocalManager with ChangeNotifier {
   /// end so it does not block the rest of the queue.
   void onTaskError(DownloadTask task) {
     if (!downloadingTasks.contains(task)) {
+      syncDownloadService();
       return;
     }
     final hasOtherRunnable = downloadingTasks.any((t) => t != task && !t.isError);
@@ -537,6 +573,7 @@ class LocalManager with ChangeNotifier {
     } else {
       notifyListeners();
       saveCurrentDownloadingTasks();
+      syncDownloadService();
     }
   }
 

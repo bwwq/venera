@@ -136,6 +136,34 @@ class MainActivity : FlutterFragmentActivity() {
                     }
                 }
 
+                "startDownloadService" -> {
+                    try {
+                        val title = call.argument<String>("title") ?: "Venera"
+                        val content = call.argument<String>("content") ?: "Downloading..."
+                        val intent = Intent(this, DownloadForegroundService::class.java).apply {
+                            action = DownloadForegroundService.ACTION_START
+                            putExtra(DownloadForegroundService.EXTRA_TITLE, title)
+                            putExtra(DownloadForegroundService.EXTRA_CONTENT, content)
+                        }
+                        ContextCompat.startForegroundService(this, intent)
+                    } catch (e: Exception) {
+                        Log.w("Venera", "Failed to start download service: ${e.message}")
+                    }
+                    res.success(null)
+                }
+
+                "stopDownloadService" -> {
+                    try {
+                        val intent = Intent(this, DownloadForegroundService::class.java).apply {
+                            action = DownloadForegroundService.ACTION_STOP
+                        }
+                        startService(intent)
+                    } catch (e: Exception) {
+                        Log.w("Venera", "Failed to stop download service: ${e.message}")
+                    }
+                    res.success(null)
+                }
+
                 else -> res.notImplemented()
             }
         }
@@ -230,6 +258,7 @@ class MainActivity : FlutterFragmentActivity() {
             if(plain.startsWith(externalStoragePrefix)) {
                 val path = plain.substring(externalStoragePrefix.length)
                 result.success(Environment.getExternalStorageDirectory().absolutePath + "/" + path)
+                return
             }
             // The uri cannot be parsed to plain path, use copy method
         }
@@ -238,7 +267,11 @@ class MainActivity : FlutterFragmentActivity() {
         val contentResolver = contentResolver
         var tmp = cacheDir
         var dirName = DocumentFile.fromTreeUri(this, uri)?.name
-        tmp = File(tmp, dirName!!)
+        if (dirName == null) {
+            result.error("pick error", "Invalid directory uri", null)
+            return
+        }
+        tmp = File(tmp, dirName)
         if(tmp.exists()) {
             tmp.deleteRecursively()
         }
@@ -246,10 +279,10 @@ class MainActivity : FlutterFragmentActivity() {
         Thread {
             try {
                 copyDirectory(contentResolver, uri, tmp)
-                result.success(tmp.absolutePath)
+                runOnUiThread { result.success(tmp.absolutePath) }
             }
             catch (e: Exception) {
-                result.error("copy error", e.message, null)
+                runOnUiThread { result.error("copy error", e.message, null) }
             }
         }.start()
 
@@ -394,10 +427,10 @@ class MainActivity : FlutterFragmentActivity() {
                             output.flush()
                         }
                     }
-                    result.success(tmp.absolutePath)
+                    runOnUiThread { result.success(tmp.absolutePath) }
                 }
                 catch (e: Exception) {
-                    result.error("copy error", e.message, null)
+                    runOnUiThread { result.error("copy error", e.message, null) }
                 }
             }.start()
         }

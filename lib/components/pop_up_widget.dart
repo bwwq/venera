@@ -62,10 +62,15 @@ class PopUpWidget<T> extends PopupRoute<T> {
         width: showPopUp ? popupWidth : double.infinity,
         height: showPopUp ? height : double.infinity,
         child: ClipRect(
-          child: Navigator(
-            key: _innerNavigatorKey,
-            onGenerateRoute: (settings) => MaterialPageRoute(
-              builder: (context) => widget,
+          child: NavigatorPopHandler(
+            onPopWithResult: (result) {
+              _innerNavigatorKey.currentState?.maybePop(result);
+            },
+            child: Navigator(
+              key: _innerNavigatorKey,
+              onGenerateRoute: (settings) => MaterialPageRoute(
+                builder: (context) => widget,
+              ),
             ),
           ),
         ),

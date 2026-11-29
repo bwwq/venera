@@ -112,6 +112,7 @@ class _ReaderGestureDetectorState extends AutomaticGlobalState<_ReaderGestureDet
         _activePointers.remove(event.pointer);
         if (_longPressInProgress) {
           onLongPressedUp(event.position);
+          Future.microtask(() => _longPressInProgress = false);
         }
         if (_dragInProgress) {
           for (var dragListener in _dragListeners) {
@@ -128,6 +129,7 @@ class _ReaderGestureDetectorState extends AutomaticGlobalState<_ReaderGestureDet
         _activePointers.remove(event.pointer);
         if (_longPressInProgress) {
           onLongPressedUp(event.position);
+          Future.microtask(() => _longPressInProgress = false);
         }
         if (_dragInProgress) {
           for (var dragListener in _dragListeners) {

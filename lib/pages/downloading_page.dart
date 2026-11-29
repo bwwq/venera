@@ -108,58 +108,88 @@ class _DownloadingPageState extends State<DownloadingPage> {
       ),
       child: Row(
         children: [
-          if (first?.isError == true)
-            Text(
-              "Error".tl,
-              style: ts.s16.bold.withColor(context.colorScheme.error),
-            )
-          else if (first?.isRetrying == true)
-            Text(
-              "Retrying...".tl,
-              style: ts.s16.bold.withColor(context.colorScheme.primary),
-            )
-          else if (first?.isPaused == true)
-            Text(
-              "Paused".tl,
-              style: ts.s16.bold,
-            )
-          else
-            Text(
-              "${bytesToReadableString(speed)}/s",
-              style: ts.s16.bold,
-            ),
-          const SizedBox(width: 10),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            decoration: BoxDecoration(
-              color: context.colorScheme.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Text(
-              "@a Tasks".tlParams({'a': tasks.length}),
-              style: ts.s12,
+          Expanded(
+            child: Row(
+              children: [
+                Flexible(
+                  child: first?.isError == true
+                      ? Text(
+                          "Error".tl,
+                          style: ts.s16.bold.withColor(context.colorScheme.error),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        )
+                      : first?.isRetrying == true
+                          ? Text(
+                              "Retrying...".tl,
+                              style: ts.s16.bold
+                                  .withColor(context.colorScheme.primary),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            )
+                          : first?.isPaused == true
+                              ? Text(
+                                  "Paused".tl,
+                                  style: ts.s16.bold,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                )
+                              : Text(
+                                  "${bytesToReadableString(speed)}/s",
+                                  style: ts.s16.bold,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: context.colorScheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    "@a Tasks".tlParams({'a': tasks.length}),
+                    style: ts.s12,
+                  ),
+                ),
+              ],
             ),
           ),
-          const Spacer(),
+          const SizedBox(width: 8),
           if (hasFailedTasks && first?.isError != true)
             Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: OutlinedButton(
-                child: Row(
-                  children: [
-                    const Icon(Icons.refresh, size: 16),
-                    const SizedBox(width: 4),
-                    Text("${"Retry".tl} ($failedCount)"),
-                  ],
+              padding: const EdgeInsets.only(right: 6),
+              child: Tooltip(
+                message: "${"Retry".tl} ($failedCount)",
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    minimumSize: const Size(0, 34),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.refresh, size: 16),
+                      const SizedBox(width: 4),
+                      Text("$failedCount"),
+                    ],
+                  ),
+                  onPressed: () {
+                    LocalManager().retryFailedTasks();
+                  },
                 ),
-                onPressed: () {
-                  LocalManager().retryFailedTasks();
-                },
               ),
             ),
           if (first?.isError == true)
             FilledButton.tonal(
+              style: FilledButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                minimumSize: const Size(0, 34),
+              ),
               child: Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   const Icon(Icons.refresh, size: 16),
                   const SizedBox(width: 4),
@@ -172,7 +202,12 @@ class _DownloadingPageState extends State<DownloadingPage> {
             )
           else if (first?.isPaused == true)
             FilledButton.tonal(
+              style: FilledButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                minimumSize: const Size(0, 34),
+              ),
               child: Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   const Icon(Icons.play_arrow, size: 16),
                   const SizedBox(width: 4),
@@ -185,7 +220,12 @@ class _DownloadingPageState extends State<DownloadingPage> {
             )
           else if (first != null)
             OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                minimumSize: const Size(0, 34),
+              ),
               child: Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   const Icon(Icons.pause, size: 16),
                   const SizedBox(width: 4),

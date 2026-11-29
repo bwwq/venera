@@ -465,8 +465,16 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
               children: [
                 Expanded(
                   child: FilledButton.tonal(
-                    onPressed: download,
-                    child: Text("Download".tl),
+                    onPressed: isDownloadingNow
+                        ? () => showPopUpWidget(context, const DownloadingPage())
+                        : download,
+                    child: Text(
+                      isDownloadedNow
+                          ? "Downloaded".tl
+                          : isDownloadingNow
+                              ? "Downloading".tl
+                              : "Download".tl,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 16),

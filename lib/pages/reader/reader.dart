@@ -304,25 +304,42 @@ class _ReaderState extends State<Reader>
     super.dispose();
   }
 
+  bool _isScaffoldOpen = false;
+
+  void onScaffoldOpenChanged(bool open) {
+    if (mounted && _isScaffoldOpen != open) {
+      setState(() {
+        _isScaffoldOpen = open;
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     _checkImagesPerPageChange();
-    return KeyboardListener(
-      focusNode: focusNode,
-      autofocus: true,
-      onKeyEvent: onKeyEvent,
-      child: Overlay(
-        initialEntries: [
-          OverlayEntry(
-            builder: (context) {
-              return _ReaderScaffold(
-                child: _ReaderGestureDetector(
-                  child: _ReaderImages(key: Key(chapter.toString())),
-                ),
-              );
-            },
-          ),
-        ],
+    return PopScope(
+      canPop: !_isScaffoldOpen && !isFullscreen,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+        _handleReaderBack();
+      },
+      child: KeyboardListener(
+        focusNode: focusNode,
+        autofocus: true,
+        onKeyEvent: onKeyEvent,
+        child: Overlay(
+          initialEntries: [
+            OverlayEntry(
+              builder: (context) {
+                return _ReaderScaffold(
+                  child: _ReaderGestureDetector(
+                    child: _ReaderImages(key: Key(chapter.toString())),
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
       ),
     );
   }
