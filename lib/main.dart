@@ -269,7 +269,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
               widget = Shortcuts(
                 shortcuts: {
                   LogicalKeySet(LogicalKeyboardKey.escape): VoidCallbackIntent(
-                    App.pop,
+                    App.handleEscapeKey,
                   ),
                 },
                 child: MouseBackDetector(

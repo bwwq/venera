@@ -53,10 +53,27 @@ class WindowFrame extends StatefulWidget {
 
 typedef WindowCloseListener = bool Function();
 
-class _WindowFrameState extends State<WindowFrame> {
+class _WindowFrameState extends State<WindowFrame> with WindowListener {
   bool isWindowFrameHidden = false;
   bool useDarkTheme = false;
   var closeListeners = <WindowCloseListener>[];
+
+  @override
+  void initState() {
+    super.initState();
+    if (App.isDesktop) {
+      windowManager.addListener(this);
+      windowManager.setPreventClose(true);
+    }
+  }
+
+  @override
+  void dispose() {
+    if (App.isDesktop) {
+      windowManager.removeListener(this);
+    }
+    super.dispose();
+  }
 
   /// Sets the visibility of the window frame.
   void setWindowFrame(bool show) {
@@ -76,13 +93,19 @@ class _WindowFrameState extends State<WindowFrame> {
     closeListeners.remove(listener);
   }
 
-  void _onClose() {
+  @override
+  void onWindowClose() async {
     for (var listener in closeListeners) {
       if (!listener()) {
         return;
       }
     }
-    exit(0);
+    await windowManager.setPreventClose(false);
+    await windowManager.destroy();
+  }
+
+  void _onClose() {
+    windowManager.close();
   }
 
   @override
@@ -513,7 +536,11 @@ class WindowPlacement {
   static Timer? timer;
 
   static void loop() async {
-    timer ??= Timer.periodic(const Duration(milliseconds: 100), (timer) async {
+    timer ??= Timer.periodic(const Duration(milliseconds: 800), (timer) async {
+      if (await windowManager.isFullScreen() ||
+          await windowManager.isMinimized()) {
+        return;
+      }
       var placement = await WindowPlacement.current;
       if (placement.rect != cache.rect ||
           placement.isMaximized != cache.isMaximized) {
@@ -524,7 +551,12 @@ class WindowPlacement {
   }
 
   static bool validate(Rect rect) {
-    return rect.topLeft.dx >= 0 && rect.topLeft.dy >= 0;
+    return rect.width >= 300 &&
+        rect.height >= 200 &&
+        rect.left.isFinite &&
+        rect.top.isFinite &&
+        rect.left > -10000 &&
+        rect.top > -10000;
   }
 }
 

@@ -204,48 +204,100 @@ class _LeftBarState extends State<_LeftBar> implements FolderList {
     var folderName = name == _localAllFolderLabel
         ? "All".tl
         : getFavoriteDataOrNull(name)?.title ?? name;
-    return InkWell(
-      onTap: () {
-        if (isSelected) {
-          return;
-        }
-        favPage.setFolder(false, name);
-        widget.onSelected?.call();
-      },
-      child: Container(
-        height: 42,
-        alignment: Alignment.centerLeft,
-        decoration: BoxDecoration(
-          color: isSelected
-              ? context.colorScheme.primaryContainer.toOpacity(0.36)
-              : null,
-          border: Border(
-            left: BorderSide(
-              color:
-                  isSelected ? context.colorScheme.primary : Colors.transparent,
-              width: 2,
+    final isAll = name == _localAllFolderLabel;
+    return GestureDetector(
+      onSecondaryTapUp: isAll
+          ? null
+          : (details) {
+              showMenuX(context, details.globalPosition, [
+                MenuEntry(
+                  icon: Icons.edit_outlined,
+                  text: "Rename".tl,
+                  onClick: () {
+                    showInputDialog(
+                      context: App.rootContext,
+                      title: "Rename".tl,
+                      hintText: "New Name".tl,
+                      initialValue: name,
+                      onConfirm: (value) {
+                        var err = validateFolderName(value.toString());
+                        if (err != null) return err;
+                        LocalFavoritesManager().rename(name, value.toString());
+                        if (favPage.folder == name && !favPage.isNetwork) {
+                          favPage.setFolder(false, value.toString());
+                        }
+                        return null;
+                      },
+                    );
+                  },
+                ),
+                MenuEntry(
+                  icon: Icons.delete_outline,
+                  text: "Delete".tl,
+                  onClick: () {
+                    showConfirmDialog(
+                      context: App.rootContext,
+                      title: "Delete".tl,
+                      content: "Delete folder '@a'?".tlParams({'a': name}),
+                      onConfirm: () {
+                        if (favPage.folder == name && !favPage.isNetwork) {
+                          favPage.setFolder(false, null);
+                        }
+                        LocalFavoritesManager().deleteFolder(name);
+                      },
+                    );
+                  },
+                ),
+              ]);
+            },
+      child: InkWell(
+        onTap: () {
+          if (isSelected) {
+            return;
+          }
+          favPage.setFolder(false, name);
+          widget.onSelected?.call();
+        },
+        child: Container(
+          height: 42,
+          alignment: Alignment.centerLeft,
+          decoration: BoxDecoration(
+            color: isSelected
+                ? context.colorScheme.primaryContainer.toOpacity(0.36)
+                : null,
+            border: Border(
+              left: BorderSide(
+                color: isSelected
+                    ? context.colorScheme.primary
+                    : Colors.transparent,
+                width: 2,
+              ),
             ),
           ),
-        ),
-        padding: const EdgeInsets.only(left: 16),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(folderName),
-            ),
-            Container(
-              margin: EdgeInsets.only(right: 8),
-              padding: EdgeInsets.symmetric(
-                horizontal: 8,
-                vertical: 2,
+          padding: const EdgeInsets.only(left: 16),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  folderName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
-              decoration: BoxDecoration(
-                color: context.colorScheme.surfaceContainer,
-                borderRadius: BorderRadius.circular(8),
+              Container(
+                margin: const EdgeInsets.only(right: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 2,
+                ),
+                decoration: BoxDecoration(
+                  color: context.colorScheme.surfaceContainer,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(count.toString()),
               ),
-              child: Text(count.toString()),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -280,8 +332,12 @@ class _LeftBarState extends State<_LeftBar> implements FolderList {
             ),
           ),
         ),
-        padding: const EdgeInsets.only(left: 16),
-        child: Text(data.title),
+        padding: const EdgeInsets.only(left: 16, right: 8),
+        child: Text(
+          data.title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
       ),
     );
   }

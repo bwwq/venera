@@ -20,6 +20,7 @@ import 'package:venera/foundation/local.dart';
 import 'package:venera/foundation/res.dart';
 import 'package:venera/network/download.dart';
 import 'package:venera/network/cache.dart';
+import 'package:venera/pages/downloading_page.dart';
 import 'package:venera/pages/favorites/favorites_page.dart';
 import 'package:venera/pages/reader/reader.dart';
 import 'package:venera/utils/file_type.dart';
@@ -357,72 +358,108 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
   Widget buildActions() {
     bool isMobile = context.width < changePoint;
     bool hasHistory = history != null && (history!.ep > 1 || history!.page > 1);
+    final comicType = ComicType.fromKey(widget.sourceKey);
     return SliverLazyToBoxAdapter(
-      child: Column(
-        children: [
-          ListView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: ListenableBuilder(
+        listenable: LocalManager(),
+        builder: (context, _) {
+          final isDownloadingNow =
+              LocalManager().isDownloading(widget.id, comicType);
+          final isDownloadedNow =
+              isDownloaded ||
+              (data?.chapters == null &&
+                  LocalManager().isDownloaded(widget.id, comicType));
+          final actionButtons = <Widget>[
+            if (hasHistory && !isMobile)
+              _ActionButton(
+                icon: const Icon(Icons.menu_book),
+                text: 'Continue'.tl,
+                onPressed: continueRead,
+                iconColor: context.useTextColor(Colors.yellow),
+              ),
+            if (!isMobile || hasHistory)
+              _ActionButton(
+                icon: const Icon(Icons.play_circle_outline),
+                text: 'Start'.tl,
+                onPressed: read,
+                iconColor: context.useTextColor(Colors.orange),
+              ),
+            if (!isMobile)
+              _ActionButton(
+                icon: Icon(
+                  isDownloadedNow
+                      ? Icons.download_done
+                      : isDownloadingNow
+                          ? Icons.downloading
+                          : Icons.download,
+                ),
+                isActive: isDownloadedNow || isDownloadingNow,
+                text: isDownloadedNow
+                    ? 'Downloaded'.tl
+                    : isDownloadingNow
+                        ? 'Downloading'.tl
+                        : 'Download'.tl,
+                onPressed: isDownloadingNow
+                    ? () => showPopUpWidget(context, const DownloadingPage())
+                    : download,
+                iconColor: context.useTextColor(Colors.cyan),
+              ),
+            if (data!.isLiked != null)
+              _ActionButton(
+                icon: const Icon(Icons.favorite_border),
+                activeIcon: const Icon(Icons.favorite),
+                isActive: isLiked,
+                text:
+                    ((data!.likesCount != null)
+                            ? (data!.likesCount! + (isLiked ? 1 : 0))
+                            : (isLiked ? 'Liked'.tl : 'Like'.tl))
+                        .toString(),
+                isLoading: isLiking,
+                onPressed: likeOrUnlike,
+                iconColor: context.useTextColor(Colors.red),
+              ),
+            _ActionButton(
+              icon: const Icon(Icons.bookmark_outline_outlined),
+              activeIcon: const Icon(Icons.bookmark),
+              isActive: isFavorite || isAddToLocalFav,
+              text: 'Favorite'.tl,
+              onPressed: openFavPanel,
+              onLongPressed: quickFavorite,
+              iconColor: context.useTextColor(Colors.purple),
+            ),
+            if (comicSource.commentsLoader != null)
+              _ActionButton(
+                icon: const Icon(Icons.comment),
+                text: (comic.commentCount ?? 'Comments'.tl).toString(),
+                onPressed: showComments,
+                iconColor: context.useTextColor(Colors.green),
+              ),
+            _ActionButton(
+              icon: const Icon(Icons.share),
+              text: 'Share'.tl,
+              onPressed: share,
+              iconColor: context.useTextColor(Colors.blue),
+            ),
+          ];
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (hasHistory && !isMobile)
-                _ActionButton(
-                  icon: const Icon(Icons.menu_book),
-                  text: 'Continue'.tl,
-                  onPressed: continueRead,
-                  iconColor: context.useTextColor(Colors.yellow),
+              if (isMobile)
+                ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  children: actionButtons,
+                ).fixHeight(48)
+              else
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  child: Wrap(
+                    spacing: 4,
+                    runSpacing: 6,
+                    children: actionButtons,
+                  ),
                 ),
-              if (!isMobile || hasHistory)
-                _ActionButton(
-                  icon: const Icon(Icons.play_circle_outline),
-                  text: 'Start'.tl,
-                  onPressed: read,
-                  iconColor: context.useTextColor(Colors.orange),
-                ),
-              if (!isMobile && !isDownloaded)
-                _ActionButton(
-                  icon: const Icon(Icons.download),
-                  text: 'Download'.tl,
-                  onPressed: download,
-                  iconColor: context.useTextColor(Colors.cyan),
-                ),
-              if (data!.isLiked != null)
-                _ActionButton(
-                  icon: const Icon(Icons.favorite_border),
-                  activeIcon: const Icon(Icons.favorite),
-                  isActive: isLiked,
-                  text:
-                      ((data!.likesCount != null)
-                              ? (data!.likesCount! + (isLiked ? 1 : 0))
-                              : (isLiked ? 'Liked'.tl : 'Like'.tl))
-                          .toString(),
-                  isLoading: isLiking,
-                  onPressed: likeOrUnlike,
-                  iconColor: context.useTextColor(Colors.red),
-                ),
-              _ActionButton(
-                icon: const Icon(Icons.bookmark_outline_outlined),
-                activeIcon: const Icon(Icons.bookmark),
-                isActive: isFavorite || isAddToLocalFav,
-                text: 'Favorite'.tl,
-                onPressed: openFavPanel,
-                onLongPressed: quickFavorite,
-                iconColor: context.useTextColor(Colors.purple),
-              ),
-              if (comicSource.commentsLoader != null)
-                _ActionButton(
-                  icon: const Icon(Icons.comment),
-                  text: (comic.commentCount ?? 'Comments'.tl).toString(),
-                  onPressed: showComments,
-                  iconColor: context.useTextColor(Colors.green),
-                ),
-              _ActionButton(
-                icon: const Icon(Icons.share),
-                text: 'Share'.tl,
-                onPressed: share,
-                iconColor: context.useTextColor(Colors.blue),
-              ),
-            ],
-          ).fixHeight(48),
           if (isMobile)
             Row(
               children: [
@@ -498,7 +535,9 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
             ).toAlign(Alignment.centerLeft),
           const Divider(),
         ],
-      ).paddingTop(16),
+      ).paddingTop(16);
+        },
+      ),
     );
   }
 

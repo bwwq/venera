@@ -67,16 +67,49 @@ class _App {
 
   final LocalManager local = LocalManager();
 
+  final List<bool Function()> _backHandlers = [];
+
+  void registerBackHandler(bool Function() handler) {
+    _backHandlers.add(handler);
+  }
+
+  void unregisterBackHandler(bool Function() handler) {
+    _backHandlers.remove(handler);
+  }
+
   void rootPop() {
     rootNavigatorKey.currentState?.maybePop();
   }
 
   void pop() {
-    if (rootNavigatorKey.currentState?.canPop() ?? false) {
-      rootNavigatorKey.currentState?.pop();
-    } else if (mainNavigatorKey?.currentState?.canPop() ?? false) {
-      mainNavigatorKey?.currentState?.pop();
+    for (var i = _backHandlers.length - 1; i >= 0; i--) {
+      if (_backHandlers[i]()) {
+        return;
+      }
     }
+    if (rootNavigatorKey.currentState?.canPop() ?? false) {
+      rootNavigatorKey.currentState?.maybePop();
+    } else if (mainNavigatorKey?.currentState?.canPop() ?? false) {
+      mainNavigatorKey?.currentState?.maybePop();
+    }
+  }
+
+  void handleEscapeKey() {
+    final focus = FocusManager.instance.primaryFocus;
+    final ctx = focus?.context;
+    if (ctx != null) {
+      final editable = ctx.widget is EditableText
+          ? ctx.widget as EditableText
+          : ctx.findAncestorWidgetOfExactType<EditableText>();
+      if (editable != null) {
+        if (editable.controller.value.composing.isValid) {
+          return;
+        }
+        focus!.unfocus();
+        return;
+      }
+    }
+    pop();
   }
 
   Future<void> init() async {

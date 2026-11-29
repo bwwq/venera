@@ -306,6 +306,10 @@ class _ComicImageState extends State<ComicImage> with WidgetsBindingObserver {
                   cursor: SystemMouseCursors.click,
                   child: Listener(
                     onPointerDown: (details) {
+                      if (details.kind == PointerDeviceKind.mouse &&
+                          details.buttons != kPrimaryMouseButton) {
+                        return;
+                      }
                       GlobalState.find<_ReaderGestureDetectorState>().ignoreNextTap();
                       setState(() {
                         _loadingProgress = null;
@@ -422,7 +426,7 @@ class _ComicImageState extends State<ComicImage> with WidgetsBindingObserver {
                         _loadingProgress!.expectedTotalBytes! != 0)
                     ? _loadingProgress!.cumulativeBytesLoaded /
                         _loadingProgress!.expectedTotalBytes!
-                    : 0,
+                    : null,
               ),
             ),
           ),

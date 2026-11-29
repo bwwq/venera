@@ -38,7 +38,7 @@ class SmoothScrollProvider extends StatefulWidget {
 
   final Widget Function(BuildContext, ScrollController, ScrollPhysics) builder;
 
-  static bool get isMouseScroll => _SmoothScrollProviderState._isMouseScroll;
+  static bool get isMouseScroll => false;
 
   @override
   State<SmoothScrollProvider> createState() => _SmoothScrollProviderState();
@@ -48,8 +48,6 @@ class _SmoothScrollProviderState extends State<SmoothScrollProvider> {
   late final ScrollController _controller;
 
   double? _futurePosition;
-
-  static bool _isMouseScroll = App.isDesktop;
 
   late int id;
 
@@ -79,6 +77,45 @@ class _SmoothScrollProviderState extends State<SmoothScrollProvider> {
     super.dispose();
   }
 
+  void _handleMouseWheel(PointerScrollEvent pointerSignal) {
+    if (!_controller.hasClients) return;
+    var delta = pointerSignal.scrollDelta.dy;
+    if (delta == 0) return;
+    var currentLocation = _controller.position.pixels;
+    var old = _futurePosition;
+    _futurePosition ??= currentLocation;
+    double k = (_futurePosition! - currentLocation).abs() / 1600 + 1;
+    _futurePosition = _futurePosition! + delta * k;
+    var beforeOffset = (_futurePosition! - currentLocation).abs();
+    _futurePosition = _futurePosition!.clamp(
+      _controller.position.minScrollExtent,
+      _controller.position.maxScrollExtent,
+    );
+    var afterOffset = (_futurePosition! - currentLocation).abs();
+    if (_futurePosition == old) return;
+    var target = _futurePosition!;
+    var duration = _fastAnimationDuration;
+    if (beforeOffset > 0 && afterOffset < beforeOffset) {
+      duration = duration * (afterOffset / beforeOffset);
+      if (duration < const Duration(milliseconds: 10)) {
+        duration = const Duration(milliseconds: 10);
+      }
+    }
+    _controller
+        .animateTo(
+      _futurePosition!,
+      duration: duration,
+      curve: Curves.linear,
+    )
+        .then((_) {
+      if (!_controller.hasClients) return;
+      var current = _controller.position.pixels;
+      if (current == target && current == _futurePosition) {
+        _futurePosition = null;
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     if (App.isMacOS) {
@@ -88,62 +125,27 @@ class _SmoothScrollProviderState extends State<SmoothScrollProvider> {
         const BouncingScrollPhysics(),
       );
     }
+    final physics = App.isDesktop
+        ? const ClampingScrollPhysics()
+        : const BouncingScrollPhysics();
     var child = Listener(
       onPointerDown: (event) {
         _futurePosition = null;
-        if (_isMouseScroll) {
-          setState(() {
-            _isMouseScroll = false;
-          });
-        }
       },
       onPointerSignal: (pointerSignal) {
         if (activeChildren.isNotEmpty) {
           return;
         }
-        if (pointerSignal is PointerScrollEvent) {
-          if (HardwareKeyboard.instance.isShiftPressed) {
-            return;
-          }
-          if (pointerSignal.kind == PointerDeviceKind.mouse &&
-              !_isMouseScroll) {
-            setState(() {
-              _isMouseScroll = true;
-            });
-          }
-          if (!_isMouseScroll) return;
-          var currentLocation = _controller.position.pixels;
-          var old = _futurePosition;
-          _futurePosition ??= currentLocation;
-          double k = (_futurePosition! - currentLocation).abs() / 1600 + 1;
-          _futurePosition = _futurePosition! + pointerSignal.scrollDelta.dy * k;
-          var beforeOffset = (_futurePosition! - currentLocation).abs();
-          _futurePosition = _futurePosition!.clamp(
-            _controller.position.minScrollExtent,
-            _controller.position.maxScrollExtent,
+        if (pointerSignal is PointerScrollEvent &&
+            pointerSignal.kind == PointerDeviceKind.mouse &&
+            pointerSignal.scrollDelta.dy != 0 &&
+            !HardwareKeyboard.instance.isShiftPressed &&
+            !HardwareKeyboard.instance.isControlPressed &&
+            _controller.hasClients) {
+          GestureBinding.instance.pointerSignalResolver.register(
+            pointerSignal,
+            (event) => _handleMouseWheel(event as PointerScrollEvent),
           );
-          var afterOffset = (_futurePosition! - currentLocation).abs();
-          if (_futurePosition == old) return;
-          var target = _futurePosition!;
-          var duration = _fastAnimationDuration;
-          if (afterOffset < beforeOffset) {
-            duration = duration * (afterOffset / beforeOffset);
-            if (duration < Duration(milliseconds: 10)) {
-              duration = Duration(milliseconds: 10);
-            }
-          }
-          _controller
-              .animateTo(
-            _futurePosition!,
-            duration: duration,
-            curve: Curves.linear,
-          )
-              .then((_) {
-            var current = _controller.position.pixels;
-            if (current == target && current == _futurePosition) {
-              _futurePosition = null;
-            }
-          });
         }
       },
       child: ScrollState._(
@@ -157,9 +159,7 @@ class _SmoothScrollProviderState extends State<SmoothScrollProvider> {
         child: widget.builder(
           context,
           _controller,
-          _isMouseScroll
-              ? const NeverScrollableScrollPhysics()
-              : const BouncingScrollPhysics(),
+          physics,
         ),
       ),
     );

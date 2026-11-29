@@ -109,7 +109,7 @@ abstract class BaseImageProvider<T extends BaseImageProvider<T>>
           getTargetSize: enableResize ? _getTargetSize : null,
         );
       } catch (e) {
-        await CacheManager().delete(this.key);
+        await CacheManager().delete(cacheKey);
         if (data.length < 2 * 1024) {
           // data is too short, it's likely that the data is text, not image
           try {
@@ -141,6 +141,9 @@ abstract class BaseImageProvider<T extends BaseImageProvider<T>>
   );
 
   String get key;
+
+  /// Underlying disk cache key used by [CacheManager] / [ImageDownloader].
+  String get cacheKey => key;
 
   @override
   bool operator ==(Object other) {

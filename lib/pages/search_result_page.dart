@@ -434,13 +434,13 @@ class _SearchSettingsDialogState extends State<_SearchSettingsDialog> {
   @override
   void initState() {
     searchTarget = widget.state.sourceKey;
-    options = widget.state.options;
+    options = List<String>.from(widget.state.options);
     super.initState();
   }
 
-  void onChanged() {
+  void applyChanges() {
     widget.state.sourceKey = searchTarget;
-    widget.state.options = options;
+    widget.state.options = List<String>.from(options);
   }
 
   @override
@@ -468,13 +468,11 @@ class _SearchSettingsDialogState extends State<_SearchSettingsDialog> {
                 onTap: () {
                   setState(() {
                     searchTarget = e.key;
-                    options.clear();
                     final searchOptions = ComicSource.find(searchTarget)!
                             .searchPageData!
                             .searchOptions ??
                         <SearchOptions>[];
                     options = searchOptions.map((e) => e.defaultValue).toList();
-                    onChanged();
                   });
                 },
               );
@@ -485,7 +483,8 @@ class _SearchSettingsDialogState extends State<_SearchSettingsDialog> {
           FilledButton(
             child: Text("Confirm".tl),
             onPressed: () {
-              context.pop();
+              applyChanges();
+              context.pop(true);
             },
           ),
         ],

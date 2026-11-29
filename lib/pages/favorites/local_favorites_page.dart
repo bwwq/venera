@@ -65,6 +65,18 @@ class _LocalFavoritesPageState extends State<_LocalFavoritesPage> {
     });
   }
 
+  List<FavoriteItem> get visibleComics {
+    final filtered = filterComics(comics);
+    if (!searchMode || keyword.isEmpty) {
+      return filtered;
+    }
+    return filtered.where((comic) {
+      return matchKeyword(keyword, comic) ||
+          matchKeywordT(keyword, comic) ||
+          matchKeywordS(keyword, comic);
+    }).toList();
+  }
+
   void updateComics() {
     if (isLoading) return;
     if (isAllFolder) {
@@ -81,6 +93,9 @@ class _LocalFavoritesPageState extends State<_LocalFavoritesPage> {
             setState(() {
               isLoading = false;
               comics = value;
+              if (searchMode) {
+                searchResults = visibleComics;
+              }
             });
           }
         });
@@ -99,10 +114,16 @@ class _LocalFavoritesPageState extends State<_LocalFavoritesPage> {
             setState(() {
               isLoading = false;
               comics = value;
+              if (searchMode) {
+                searchResults = visibleComics;
+              }
             });
           }
         });
       }
+    }
+    if (searchMode) {
+      searchResults = visibleComics;
     }
     setState(() {});
   }
@@ -203,31 +224,19 @@ class _LocalFavoritesPageState extends State<_LocalFavoritesPage> {
 
   void selectAll() {
     setState(() {
-      if (searchMode) {
-        selectedComics = searchResults.asMap().map((k, v) => MapEntry(v, true));
-      } else {
-        selectedComics = comics.asMap().map((k, v) => MapEntry(v, true));
-      }
+      final list = visibleComics;
+      selectedComics = list.asMap().map((k, v) => MapEntry(v, true));
     });
   }
 
   void invertSelection() {
     setState(() {
-      if (searchMode) {
-        for (var c in searchResults) {
-          if (selectedComics.containsKey(c)) {
-            selectedComics.remove(c);
-          } else {
-            selectedComics[c] = true;
-          }
-        }
-      } else {
-        for (var c in comics) {
-          if (selectedComics.containsKey(c)) {
-            selectedComics.remove(c);
-          } else {
-            selectedComics[c] = true;
-          }
+      final list = visibleComics;
+      for (var c in list) {
+        if (selectedComics.containsKey(c)) {
+          selectedComics.remove(c);
+        } else {
+          selectedComics[c] = true;
         }
       }
     });
@@ -636,7 +645,7 @@ class _LocalFavoritesPageState extends State<_LocalFavoritesPage> {
           )
         else
           SliverGridComics(
-            comics: searchMode ? searchResults : filterComics(comics),
+            comics: visibleComics,
             selections: selectedComics,
             menuBuilder: (c) {
               return [
@@ -656,6 +665,7 @@ class _LocalFavoritesPageState extends State<_LocalFavoritesPage> {
                   icon: Icons.check,
                   text: "Select".tl,
                   onClick: () {
+                    final list = visibleComics;
                     setState(() {
                       if (!multiSelectMode) {
                         multiSelectMode = true;
@@ -666,7 +676,7 @@ class _LocalFavoritesPageState extends State<_LocalFavoritesPage> {
                       } else {
                         selectedComics[c] = true;
                       }
-                      lastSelectedIndex = comics.indexOf(c);
+                      lastSelectedIndex = list.indexOf(c);
                     });
                   },
                 ),
@@ -697,14 +707,31 @@ class _LocalFavoritesPageState extends State<_LocalFavoritesPage> {
             },
             onTap: (c, heroID) {
               if (multiSelectMode) {
+                final list = visibleComics;
+                final idx = list.indexOf(c as FavoriteItem);
                 setState(() {
-                  if (selectedComics.containsKey(c as FavoriteItem)) {
+                  if (App.isDesktop &&
+                      HardwareKeyboard.instance.isShiftPressed &&
+                      lastSelectedIndex != null &&
+                      idx != -1 &&
+                      lastSelectedIndex! < list.length) {
+                    int start = lastSelectedIndex!;
+                    int end = idx;
+                    if (start > end) {
+                      final tmp = start;
+                      start = end;
+                      end = tmp;
+                    }
+                    for (int i = start; i <= end; i++) {
+                      selectedComics[list[i]] = true;
+                    }
+                  } else if (selectedComics.containsKey(c)) {
                     selectedComics.remove(c);
                     _checkExitSelectMode();
                   } else {
                     selectedComics[c] = true;
                   }
-                  lastSelectedIndex = comics.indexOf(c);
+                  lastSelectedIndex = idx;
                 });
               } else if (appdata.settings["onClickFavorite"] == "viewDetail") {
                 App.mainNavigatorKey?.currentContext?.to(
@@ -723,17 +750,21 @@ class _LocalFavoritesPageState extends State<_LocalFavoritesPage> {
               }
             },
             onLongPressed: (c, heroID) {
+              final list = visibleComics;
+              final idx = list.indexOf(c as FavoriteItem);
               setState(() {
                 if (!multiSelectMode) {
                   multiSelectMode = true;
-                  if (!selectedComics.containsKey(c as FavoriteItem)) {
+                  if (!selectedComics.containsKey(c)) {
                     selectedComics[c] = true;
                   }
-                  lastSelectedIndex = comics.indexOf(c);
+                  lastSelectedIndex = idx;
                 } else {
-                  if (lastSelectedIndex != null) {
+                  if (lastSelectedIndex != null &&
+                      idx != -1 &&
+                      lastSelectedIndex! < list.length) {
                     int start = lastSelectedIndex!;
-                    int end = comics.indexOf(c as FavoriteItem);
+                    int end = idx;
                     if (start > end) {
                       int temp = start;
                       start = end;
@@ -743,7 +774,7 @@ class _LocalFavoritesPageState extends State<_LocalFavoritesPage> {
                     for (int i = start; i <= end; i++) {
                       if (i == lastSelectedIndex) continue;
 
-                      var comic = comics[i];
+                      var comic = list[i];
                       if (selectedComics.containsKey(comic)) {
                         selectedComics.remove(comic);
                       } else {
@@ -751,7 +782,7 @@ class _LocalFavoritesPageState extends State<_LocalFavoritesPage> {
                       }
                     }
                   }
-                  lastSelectedIndex = comics.indexOf(c as FavoriteItem);
+                  lastSelectedIndex = idx;
                 }
                 _checkExitSelectMode();
               });
@@ -759,14 +790,16 @@ class _LocalFavoritesPageState extends State<_LocalFavoritesPage> {
           ),
       ],
     );
-    body = AppScrollBar(
-      topPadding: 48,
-      controller: scrollController,
-      child: ScrollConfiguration(
-        behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
-        child: body,
-      ),
-    );
+    if (!App.isDesktop) {
+      body = AppScrollBar(
+        topPadding: 48,
+        controller: scrollController,
+        child: ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+          child: body,
+        ),
+      );
+    }
     return PopScope(
       canPop: !multiSelectMode && !searchMode,
       onPopInvokedWithResult: (didPop, result) {
@@ -901,6 +934,7 @@ class _LocalFavoritesPageState extends State<_LocalFavoritesPage> {
                               );
                             }
                           }
+                          selectedLocalFolders.clear();
                           App.rootContext.pop();
                           updateComics();
                           _cancel();

@@ -205,8 +205,15 @@ class _MultiFolderFavoritesPageState extends State<_MultiFolderFavoritesPage> {
         .showFolderSelector();
   }
 
+  @override
+  void initState() {
+    super.initState();
+    loadPage();
+  }
+
   void loadPage() async {
     var res = await widget.data.loadFolders!();
+    if (!mounted) return;
     _loading = false;
     if (res.error) {
       setState(() {
@@ -217,6 +224,15 @@ class _MultiFolderFavoritesPageState extends State<_MultiFolderFavoritesPage> {
         folders = res.data;
       });
     }
+  }
+
+  void refresh() {
+    NetworkCacheManager().clear();
+    setState(() {
+      _loading = true;
+      _errorMessage = null;
+    });
+    loadPage();
   }
 
   void openFolder(String key, String title) {
@@ -242,6 +258,15 @@ class _MultiFolderFavoritesPageState extends State<_MultiFolderFavoritesPage> {
         onTap: context.width < _kTwoPanelChangeWidth ? showFolders : null,
         child: Text(widget.data.title),
       ),
+      actions: [
+        Tooltip(
+          message: "Refresh".tl,
+          child: IconButton(
+            icon: const Icon(Icons.refresh),
+            onPressed: refresh,
+          ),
+        ),
+      ],
     );
 
     var appBar = Appbar(
@@ -262,7 +287,6 @@ class _MultiFolderFavoritesPageState extends State<_MultiFolderFavoritesPage> {
     );
 
     if (_loading) {
-      loadPage();
       return Column(
         children: [
           appBar,
@@ -281,12 +305,7 @@ class _MultiFolderFavoritesPageState extends State<_MultiFolderFavoritesPage> {
             child: NetworkError(
               message: _errorMessage!,
               withAppbar: false,
-              retry: () {
-                setState(() {
-                  _loading = true;
-                  _errorMessage = null;
-                });
-              },
+              retry: refresh,
             ),
           )
         ],
@@ -554,6 +573,16 @@ class _FavoriteFolder extends StatelessWidget {
       leadingSliver: SliverAppbar(
         title: Text(title),
         actions: [
+          Tooltip(
+            message: "Refresh".tl,
+            child: IconButton(
+              icon: const Icon(Icons.refresh),
+              onPressed: () {
+                NetworkCacheManager().clear();
+                comicListKey.currentState?.refresh();
+              },
+            ),
+          ),
           MenuButton(entries: [
             MenuEntry(
               icon: Icons.sync,
@@ -581,7 +610,7 @@ class _FavoriteFolder extends StatelessWidget {
             onClick: () async {
               var res = await _deleteComic(
                 comic.id,
-                null,
+                folderID,
                 comic.sourceKey,
                 comic.favoriteId,
               );

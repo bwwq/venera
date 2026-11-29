@@ -230,7 +230,25 @@ class _ReaderState extends State<Reader>
     Future.delayed(const Duration(milliseconds: 200), () {
       LocalFavoritesManager().onRead(cid, type);
     });
+    App.registerBackHandler(_handleReaderBack);
     super.initState();
+  }
+
+  bool _handleReaderBack() {
+    if (!mounted) return false;
+    if (isFullscreen) {
+      fullscreen();
+      return true;
+    }
+    try {
+      final scaffold = GlobalState.find<_ReaderScaffoldState>();
+      if (scaffold.isOpen) {
+        scaffold.openOrClose();
+        focusNode.requestFocus();
+        return true;
+      }
+    } catch (_) {}
+    return false;
   }
 
   bool _isInitialized = false;
@@ -270,6 +288,7 @@ class _ReaderState extends State<Reader>
 
   @override
   void dispose() {
+    App.unregisterBackHandler(_handleReaderBack);
     if (isFullscreen) {
       fullscreen();
     }
@@ -309,8 +328,11 @@ class _ReaderState extends State<Reader>
   }
 
   void onKeyEvent(KeyEvent event) {
-    if (event.logicalKey == LogicalKeyboardKey.f12 && event is KeyUpEvent) {
+    if ((event.logicalKey == LogicalKeyboardKey.f11 ||
+            event.logicalKey == LogicalKeyboardKey.f12) &&
+        event is KeyUpEvent) {
       fullscreen();
+      return;
     }
     _imageViewController?.handleKeyEvent(event);
   }
@@ -742,13 +764,25 @@ mixin class _ReaderWindow {
     _isInit = true;
   }
 
+  bool _togglingFullscreen = false;
+
   void fullscreen() async {
-    if (!App.isDesktop) return;
-    await windowManager.hide();
-    await windowManager.setFullScreen(!isFullscreen);
-    await windowManager.show();
-    isFullscreen = !isFullscreen;
-    WindowFrame.of(App.rootContext).setWindowFrame(!isFullscreen);
+    if (!App.isDesktop || _togglingFullscreen) return;
+    _togglingFullscreen = true;
+    try {
+      final next = !isFullscreen;
+      await windowManager.setFullScreen(next);
+      isFullscreen = next;
+      WindowFrame.of(App.rootContext).setWindowFrame(!isFullscreen);
+      if (this is _ReaderState) {
+        final state = this as _ReaderState;
+        if (state.mounted) {
+          state.focusNode.requestFocus();
+        }
+      }
+    } finally {
+      _togglingFullscreen = false;
+    }
   }
 
   bool onWindowClose() {
@@ -811,4 +845,6 @@ abstract interface class _ImageViewController {
   Future<Uint8List?> getImageByOffset(Offset offset);
 
   String? getImageKeyByOffset(Offset offset);
+
+  bool get isZoomed;
 }

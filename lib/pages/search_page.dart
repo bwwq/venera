@@ -237,6 +237,7 @@ class _SearchPageState extends State<SearchPage> {
   Iterable<Widget> buildSlivers() sync* {
     yield SliverSearchBar(
       controller: controller,
+      autofocus: true,
       onChanged: (s) {
         findSuggestions();
       },

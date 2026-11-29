@@ -380,12 +380,16 @@ class ComicTile extends StatelessWidget {
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(4, 4, 4, 0),
-                child: Text(
-                  comic.title.replaceAll('\n', ''),
-                  maxLines: 1,
-                  overflow: TextOverflow.clip,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w500,
+                child: Tooltip(
+                  message: comic.title.replaceAll('\n', ''),
+                  waitDuration: const Duration(milliseconds: 500),
+                  child: Text(
+                    comic.title.replaceAll('\n', ''),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                 ),
               ),
@@ -1068,9 +1072,32 @@ class ComicListState extends State<ComicList> {
                   showDialog(
                     context: App.rootContext,
                     builder: (context) {
+                      void submit() {
+                        Navigator.of(context).pop();
+                        var page = int.tryParse(value);
+                        if (page == null) {
+                          context.showMessage(message: "Invalid page".tl);
+                        } else {
+                          if (page > 0 &&
+                              (_maxPage == null || page <= _maxPage!)) {
+                            setState(() {
+                              _error = null;
+                              _page = page;
+                            });
+                            if (!enablePageStorage &&
+                                widget.controller?.hasClients == true) {
+                              widget.controller!.jumpTo(0);
+                            }
+                          } else {
+                            context.showMessage(message: "Invalid page".tl);
+                          }
+                        }
+                      }
+
                       return ContentDialog(
                         title: "Jump to page".tl,
                         content: TextField(
+                          autofocus: true,
                           keyboardType: TextInputType.number,
                           decoration: InputDecoration(
                             labelText: "Page".tl,
@@ -1081,27 +1108,11 @@ class ComicListState extends State<ComicList> {
                           onChanged: (v) {
                             value = v;
                           },
+                          onSubmitted: (_) => submit(),
                         ).paddingHorizontal(16),
                         actions: [
                           Button.filled(
-                            onPressed: () {
-                              Navigator.of(context).pop();
-                              var page = int.tryParse(value);
-                              if (page == null) {
-                                context.showMessage(message: "Invalid page".tl);
-                              } else {
-                                if (page > 0 &&
-                                    (_maxPage == null || page <= _maxPage!)) {
-                                  setState(() {
-                                    _error = null;
-                                    _page = page;
-                                  });
-                                } else {
-                                  context.showMessage(
-                                      message: "Invalid page".tl);
-                                }
-                              }
-                            },
+                            onPressed: submit,
                             child: Text("Jump".tl),
                           ),
                         ],
@@ -1245,7 +1256,7 @@ class ComicListState extends State<ComicList> {
       );
     }
     return SmoothCustomScrollView(
-      key: enablePageStorage ? PageStorageKey('scroll$_page') : null,
+      key: enablePageStorage ? PageStorageKey('scroll$_page') : ValueKey('page_$_page'),
       controller: widget.controller,
       slivers: [
         if (widget.leadingSliver != null) widget.leadingSliver!,
@@ -1266,7 +1277,6 @@ class ComicListState extends State<ComicList> {
       return Column(
         children: [
           if (widget.errorLeading != null) widget.errorLeading!,
-          _buildPageSelector(),
           Expanded(
             child: NetworkError(
               withAppbar: false,

@@ -371,6 +371,29 @@ Future<void> showInputDialog({
     builder: (context) {
       return StatefulBuilder(
         builder: (context, setState) {
+          Future<void> submit() async {
+            if (isLoading) return;
+            if (inputValidator != null &&
+                !inputValidator.hasMatch(controller.text)) {
+              setState(() => error = "Invalid input");
+              return;
+            }
+            var futureOr = onConfirm(controller.text);
+            Object? result;
+            if (futureOr is Future) {
+              setState(() => isLoading = true);
+              result = await futureOr;
+              setState(() => isLoading = false);
+            } else {
+              result = futureOr;
+            }
+            if (result == null) {
+              context.pop();
+            } else {
+              setState(() => error = result.toString());
+            }
+          }
+
           return ContentDialog(
             title: title,
             content: Column(
@@ -386,39 +409,21 @@ Future<void> showInputDialog({
                     child: Image.memory(imageData, fit: BoxFit.none),
                   ).paddingBottom(8),
                 TextField(
+                  autofocus: true,
                   controller: controller,
                   decoration: InputDecoration(
                     hintText: hintText,
                     border: const OutlineInputBorder(),
                     errorText: error,
                   ),
+                  onSubmitted: (_) => submit(),
                 ).paddingHorizontal(12),
               ],
             ),
             actions: [
               Button.filled(
                 isLoading: isLoading,
-                onPressed: () async {
-                  if (inputValidator != null &&
-                      !inputValidator.hasMatch(controller.text)) {
-                    setState(() => error = "Invalid input");
-                    return;
-                  }
-                  var futureOr = onConfirm(controller.text);
-                  Object? result;
-                  if (futureOr is Future) {
-                    setState(() => isLoading = true);
-                    result = await futureOr;
-                    setState(() => isLoading = false);
-                  } else {
-                    result = futureOr;
-                  }
-                  if (result == null) {
-                    context.pop();
-                  } else {
-                    setState(() => error = result.toString());
-                  }
-                },
+                onPressed: submit,
                 child: Text(confirmText.tl),
               ),
             ],

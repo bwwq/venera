@@ -527,7 +527,7 @@ class _LocalSectionState extends State<_LocalSection> {
                   setState(() {
                     localAdded.remove(folder);
                   });
-                  widget.onFavorite(false);
+                  widget.onFavorite(localAdded.isNotEmpty);
                 } else {
                   LocalFavoritesManager().addComic(
                     folder,

@@ -681,6 +681,7 @@ class SliverSearchBar extends StatefulWidget {
     this.onChanged,
     this.action,
     this.focusNode,
+    this.autofocus = false,
   });
 
   final SearchBarController controller;
@@ -690,6 +691,8 @@ class SliverSearchBar extends StatefulWidget {
   final Widget? action;
 
   final FocusNode? focusNode;
+
+  final bool autofocus;
 
   @override
   State<SliverSearchBar> createState() => _SliverSearchBarState();
@@ -730,6 +733,7 @@ class _SliverSearchBarState extends State<SliverSearchBar>
         onChanged: widget.onChanged,
         action: widget.action,
         focusNode: widget.focusNode,
+        autofocus: widget.autofocus,
       ),
     );
   }
@@ -748,6 +752,8 @@ class _SliverSearchBarDelegate extends SliverPersistentHeaderDelegate {
 
   final FocusNode? focusNode;
 
+  final bool autofocus;
+
   const _SliverSearchBarDelegate({
     required this.editingController,
     required this.controller,
@@ -755,6 +761,7 @@ class _SliverSearchBarDelegate extends SliverPersistentHeaderDelegate {
     this.onChanged,
     this.action,
     this.focusNode,
+    this.autofocus = false,
   });
 
   static const _kAppBarHeight = 52.0;
@@ -782,6 +789,7 @@ class _SliverSearchBarDelegate extends SliverPersistentHeaderDelegate {
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8),
               child: TextField(
+                autofocus: autofocus,
                 focusNode: focusNode,
                 controller: editingController,
                 decoration: InputDecoration(

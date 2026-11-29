@@ -120,24 +120,41 @@ class _CustomSliderState extends State<CustomSlider> {
           cursor: SystemMouseCursors.click,
           child: GestureDetector(
             behavior: HitTestBehavior.translucent,
-            onTapDown: (details){
-              var dx = details.localPosition.dx;
-              if(widget.reversed){
+            onTapDown: (details) {
+              var dx = details.localPosition.dx.clamp(0.0, constraints.maxWidth);
+              if (widget.reversed) {
                 dx = constraints.maxWidth - dx;
               }
               var gap = constraints.maxWidth / widget.divisions;
-              var gapValue = (widget.max - widget.min)  / widget.divisions;
-              widget.onChanged.call((dx / gap).round() * gapValue + widget.min);
+              var gapValue = (widget.max - widget.min) / widget.divisions;
+              var next = (dx / gap).round() * gapValue + widget.min;
+              if (next != value) {
+                widget.onChanged.call(next);
+              }
             },
-            onVerticalDragUpdate: (details){
-              var dx = details.localPosition.dx;
-              if(dx > constraints.maxWidth || dx < 0)  return;
-              if(widget.reversed){
+            onHorizontalDragStart: (details) {
+              var dx = details.localPosition.dx.clamp(0.0, constraints.maxWidth);
+              if (widget.reversed) {
                 dx = constraints.maxWidth - dx;
               }
               var gap = constraints.maxWidth / widget.divisions;
-              var gapValue = (widget.max - widget.min)  / widget.divisions;
-              widget.onChanged.call((dx / gap).round() * gapValue + widget.min);
+              var gapValue = (widget.max - widget.min) / widget.divisions;
+              var next = (dx / gap).round() * gapValue + widget.min;
+              if (next != value) {
+                widget.onChanged.call(next);
+              }
+            },
+            onHorizontalDragUpdate: (details) {
+              var dx = details.localPosition.dx.clamp(0.0, constraints.maxWidth);
+              if (widget.reversed) {
+                dx = constraints.maxWidth - dx;
+              }
+              var gap = constraints.maxWidth / widget.divisions;
+              var gapValue = (widget.max - widget.min) / widget.divisions;
+              var next = (dx / gap).round() * gapValue + widget.min;
+              if (next != value) {
+                widget.onChanged.call(next);
+              }
             },
             child: SizedBox(
               height: 24,

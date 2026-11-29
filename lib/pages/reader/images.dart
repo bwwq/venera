@@ -107,7 +107,9 @@ class _ReaderImagesState extends State<_ReaderImages> {
         child: SizedBox.expand(
           child: NetworkError(
             message: error!,
+            withAppbar: false,
             retry: () {
+              GlobalState.find<_ReaderGestureDetectorState>().ignoreNextTap();
               setState(() {
                 reader.isLoading = true;
                 error = null;
@@ -341,7 +343,15 @@ class _GalleryModeState extends State<_GalleryMode>
                 ),
                 fit: BoxFit.contain,
                 errorBuilder: (_, error, s, retry) {
-                  return NetworkError(message: error.toString(), retry: retry);
+                  return NetworkError(
+                    message: error.toString(),
+                    withAppbar: false,
+                    retry: () {
+                      GlobalState.find<_ReaderGestureDetectorState>()
+                          .ignoreNextTap();
+                      retry();
+                    },
+                  );
                 },
               );
             }
@@ -544,39 +554,76 @@ class _GalleryModeState extends State<_GalleryMode>
   Timer? keyRepeatTimer;
 
   @override
+  void dispose() {
+    keyRepeatTimer?.cancel();
+    keyRepeatTimer = null;
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  bool get isZoomed {
+    final c = photoViewControllers[reader.page];
+    if (c == null) return false;
+    final currentScale = c.scale;
+    final baseScale = c.getInitialScale?.call();
+    if (currentScale == null) return false;
+    if (baseScale != null && baseScale > 0) {
+      return currentScale > baseScale * 1.05;
+    }
+    return currentScale > 1.05;
+  }
+
+  void _stepPage(bool forward) {
+    if (forward) {
+      if (!reader.toNextPage() && !reader.isLastChapterOfGroup) {
+        reader.toNextChapter();
+      }
+    } else {
+      if (!reader.toPrevPage() && !reader.isFirstChapterOfGroup) {
+        reader.toPrevChapter(toLastPage: true);
+      }
+    }
+  }
+
+  @override
   void handleKeyEvent(KeyEvent event) {
     bool? forward;
-    if (reader.mode == ReaderMode.galleryLeftToRight &&
-        event.logicalKey == LogicalKeyboardKey.arrowRight) {
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.space ||
+        key == LogicalKeyboardKey.pageDown) {
       forward = true;
-    } else if (reader.mode == ReaderMode.galleryRightToLeft &&
-        event.logicalKey == LogicalKeyboardKey.arrowLeft) {
-      forward = true;
-    } else if (reader.mode == ReaderMode.galleryTopToBottom &&
-        event.logicalKey == LogicalKeyboardKey.arrowDown) {
-      forward = true;
-    } else if (reader.mode == ReaderMode.galleryTopToBottom &&
-        event.logicalKey == LogicalKeyboardKey.arrowUp) {
+    } else if (key == LogicalKeyboardKey.pageUp) {
       forward = false;
     } else if (reader.mode == ReaderMode.galleryLeftToRight &&
-        event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+        (key == LogicalKeyboardKey.arrowRight || key == LogicalKeyboardKey.keyD)) {
+      forward = true;
+    } else if (reader.mode == ReaderMode.galleryRightToLeft &&
+        (key == LogicalKeyboardKey.arrowLeft || key == LogicalKeyboardKey.keyA)) {
+      forward = true;
+    } else if (reader.mode == ReaderMode.galleryTopToBottom &&
+        (key == LogicalKeyboardKey.arrowDown || key == LogicalKeyboardKey.keyS)) {
+      forward = true;
+    } else if (reader.mode == ReaderMode.galleryTopToBottom &&
+        (key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.keyW)) {
+      forward = false;
+    } else if (reader.mode == ReaderMode.galleryLeftToRight &&
+        (key == LogicalKeyboardKey.arrowLeft || key == LogicalKeyboardKey.keyA)) {
       forward = false;
     } else if (reader.mode == ReaderMode.galleryRightToLeft &&
-        event.logicalKey == LogicalKeyboardKey.arrowRight) {
+        (key == LogicalKeyboardKey.arrowRight || key == LogicalKeyboardKey.keyD)) {
       forward = false;
     }
     if (event is KeyDownEvent) {
-      if (keyRepeatTimer != null) {
-        keyRepeatTimer!.cancel();
-        keyRepeatTimer = null;
+      keyRepeatTimer?.cancel();
+      keyRepeatTimer = null;
+      if (forward != null) {
+        _stepPage(forward);
       }
-      if (forward == true) {
-        reader.toPage(reader.page + 1);
-      } else if (forward == false) {
-        reader.toPage(reader.page - 1);
-      }
-    }
-    if (event is KeyRepeatEvent && keyRepeatTimer == null) {
+    } else if (event is KeyRepeatEvent &&
+        forward != null &&
+        keyRepeatTimer == null) {
+      final dir = forward;
       keyRepeatTimer = Timer.periodic(
         reader.enablePageAnimation(reader.cid, reader.type)
             ? const Duration(milliseconds: 200)
@@ -584,16 +631,13 @@ class _GalleryModeState extends State<_GalleryMode>
         (timer) {
           if (!mounted) {
             timer.cancel();
+            keyRepeatTimer = null;
             return;
-          } else if (forward == true) {
-            reader.toPage(reader.page + 1);
-          } else if (forward == false) {
-            reader.toPage(reader.page - 1);
           }
+          _stepPage(dir);
         },
       );
-    }
-    if (event is KeyUpEvent && keyRepeatTimer != null) {
+    } else if (event is KeyUpEvent && keyRepeatTimer != null) {
       keyRepeatTimer!.cancel();
       keyRepeatTimer = null;
     }
@@ -672,10 +716,13 @@ class _ContinuousModeState extends State<_ContinuousMode>
 
   ScrollController get scrollController => _scrollController!;
 
-  var isCTRLPressed = false;
-  static var _isMouseScrolling = false;
   var fingers = 0;
   bool disableScroll = false;
+  int _edgeWheelStreak = 0;
+  DateTime? _lastEdgeWheelAt;
+
+  @override
+  bool get isZoomed => isZoomedIn;
 
   late List<bool> cached;
 
@@ -737,11 +784,39 @@ class _ContinuousModeState extends State<_ContinuousMode>
 
   double? _futurePosition;
 
-  void smoothTo(double offset) {
-    if (HardwareKeyboard.instance.isShiftPressed) {
+  void smoothTo(double offset, {bool allowChapterSwitch = false}) {
+    if (HardwareKeyboard.instance.isShiftPressed || _scrollController == null || !scrollController.hasClients) {
       return;
     }
     var currentLocation = scrollController.position.pixels;
+    final minExt = scrollController.position.minScrollExtent;
+    final maxExt = scrollController.position.maxScrollExtent;
+
+    if (allowChapterSwitch) {
+      final atTop = currentLocation <= minExt + 1 && offset < 0;
+      final atBottom = currentLocation >= maxExt - 1 && offset > 0;
+      if (atTop || atBottom) {
+        final now = DateTime.now();
+        if (_lastEdgeWheelAt == null ||
+            now.difference(_lastEdgeWheelAt!) > const Duration(milliseconds: 900)) {
+          _edgeWheelStreak = 0;
+        }
+        _lastEdgeWheelAt = now;
+        _edgeWheelStreak++;
+        if (_edgeWheelStreak >= 3) {
+          _edgeWheelStreak = 0;
+          if (atBottom && !reader.isLastChapterOfGroup) {
+            reader.toNextChapter();
+          } else if (atTop && !reader.isFirstChapterOfGroup) {
+            reader.toPrevChapter(toLastPage: true);
+          }
+        }
+        return;
+      } else {
+        _edgeWheelStreak = 0;
+      }
+    }
+
     var old = _futurePosition;
     _futurePosition ??= currentLocation;
     double k = (_futurePosition! - currentLocation).abs() / 1600 + 1;
@@ -755,23 +830,21 @@ class _ContinuousModeState extends State<_ContinuousMode>
     }
     _futurePosition = _futurePosition! + offset * k;
     var beforeOffset = (_futurePosition! - currentLocation).abs();
-    _futurePosition = _futurePosition!.clamp(
-      scrollController.position.minScrollExtent,
-      scrollController.position.maxScrollExtent,
-    );
+    _futurePosition = _futurePosition!.clamp(minExt, maxExt);
     var afterOffset = (_futurePosition! - currentLocation).abs();
     if (_futurePosition == old) return;
     var target = _futurePosition!;
     var duration = const Duration(milliseconds: 160);
-    if (afterOffset < beforeOffset) {
+    if (beforeOffset > 0 && afterOffset < beforeOffset) {
       duration = duration * (afterOffset / beforeOffset);
-      if (duration < Duration(milliseconds: 10)) {
-        duration = Duration(milliseconds: 10);
+      if (duration < const Duration(milliseconds: 10)) {
+        duration = const Duration(milliseconds: 10);
       }
     }
     scrollController
         .animateTo(_futurePosition!, duration: duration, curve: Curves.linear)
         .then((_) {
+          if (_scrollController == null || !scrollController.hasClients) return;
           var current = scrollController.position.pixels;
           if (current == target && current == _futurePosition) {
             _futurePosition = null;
@@ -780,16 +853,18 @@ class _ContinuousModeState extends State<_ContinuousMode>
   }
 
   void onPointerSignal(PointerSignalEvent event) {
-    if (event is PointerScrollEvent) {
-      if (!_isMouseScrolling) {
-        setState(() {
-          _isMouseScrolling = true;
-        });
-      }
-      if (isCTRLPressed) {
-        return;
-      }
-      smoothTo(event.scrollDelta.dy);
+    if (event is PointerScrollEvent &&
+        event.kind == PointerDeviceKind.mouse &&
+        !HardwareKeyboard.instance.isControlPressed &&
+        !HardwareKeyboard.instance.isShiftPressed &&
+        event.scrollDelta.dy != 0) {
+      GestureBinding.instance.pointerSignalResolver.register(
+        event,
+        (e) => smoothTo(
+          (e as PointerScrollEvent).scrollDelta.dy,
+          allowChapterSwitch: true,
+        ),
+      );
     }
   }
 
@@ -852,9 +927,9 @@ class _ContinuousModeState extends State<_ContinuousMode>
           ? Axis.vertical
           : Axis.horizontal,
       reverse: reader.mode == ReaderMode.continuousRightToLeft,
-      physics: isCTRLPressed || _isMouseScrolling || disableScroll
+      physics: disableScroll
           ? const NeverScrollableScrollPhysics()
-          : isZoomedIn
+          : (App.isDesktop || isZoomedIn)
           ? const ClampingScrollPhysics()
           : const BouncingScrollPhysics(),
       itemBuilder: (context, index) {
@@ -906,11 +981,6 @@ class _ContinuousModeState extends State<_ContinuousMode>
           });
         }
         _futurePosition = null;
-        if (_isMouseScrolling) {
-          setState(() {
-            _isMouseScrolling = false;
-          });
-        }
       },
       onPointerUp: (event) {
         fingers--;
@@ -938,8 +1008,15 @@ class _ContinuousModeState extends State<_ContinuousMode>
         }
       },
       onPointerPanZoomUpdate: (event) {
-        if (event.scale == 1.0) {
-          smoothTo(0 - event.panDelta.dy);
+        if ((event.scale - 1.0).abs() < 0.05) {
+          final delta = reader.mode == ReaderMode.continuousTopToBottom
+              ? -event.panDelta.dy
+              : reader.mode == ReaderMode.continuousRightToLeft
+              ? event.panDelta.dx
+              : -event.panDelta.dx;
+          if (delta != 0) {
+            smoothTo(delta);
+          }
         }
       },
       onPointerMove: (event) {
@@ -1132,51 +1209,43 @@ class _ContinuousModeState extends State<_ContinuousMode>
 
   @override
   void handleKeyEvent(KeyEvent event) {
-    if (event.logicalKey == LogicalKeyboardKey.controlLeft ||
-        event.logicalKey == LogicalKeyboardKey.controlRight) {
-      setState(() {
-        if (event is KeyDownEvent) {
-          isCTRLPressed = true;
-        } else if (event is KeyUpEvent) {
-          isCTRLPressed = false;
-        }
-      });
-    }
     if (event is KeyUpEvent) {
       return;
     }
     bool? forward;
-    if (reader.mode == ReaderMode.continuousLeftToRight &&
-        event.logicalKey == LogicalKeyboardKey.arrowRight) {
+    final key = event.logicalKey;
+    final isVertical = reader.mode == ReaderMode.continuousTopToBottom;
+    if (key == LogicalKeyboardKey.space ||
+        key == LogicalKeyboardKey.pageDown) {
       forward = true;
-    } else if (reader.mode == ReaderMode.continuousRightToLeft &&
-        event.logicalKey == LogicalKeyboardKey.arrowLeft) {
-      forward = true;
-    } else if (reader.mode == ReaderMode.continuousTopToBottom &&
-        event.logicalKey == LogicalKeyboardKey.arrowDown) {
-      forward = true;
-    } else if (reader.mode == ReaderMode.continuousTopToBottom &&
-        event.logicalKey == LogicalKeyboardKey.arrowUp) {
+    } else if (key == LogicalKeyboardKey.pageUp) {
       forward = false;
     } else if (reader.mode == ReaderMode.continuousLeftToRight &&
-        event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+        (key == LogicalKeyboardKey.arrowRight || key == LogicalKeyboardKey.keyD)) {
+      forward = true;
+    } else if (reader.mode == ReaderMode.continuousRightToLeft &&
+        (key == LogicalKeyboardKey.arrowLeft || key == LogicalKeyboardKey.keyA)) {
+      forward = true;
+    } else if (isVertical &&
+        (key == LogicalKeyboardKey.arrowDown || key == LogicalKeyboardKey.keyS)) {
+      forward = true;
+    } else if (isVertical &&
+        (key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.keyW)) {
+      forward = false;
+    } else if (reader.mode == ReaderMode.continuousLeftToRight &&
+        (key == LogicalKeyboardKey.arrowLeft || key == LogicalKeyboardKey.keyA)) {
       forward = false;
     } else if (reader.mode == ReaderMode.continuousRightToLeft &&
-        event.logicalKey == LogicalKeyboardKey.arrowRight) {
+        (key == LogicalKeyboardKey.arrowRight || key == LogicalKeyboardKey.keyD)) {
       forward = false;
     }
-    if (forward == true) {
-      scrollController.animateTo(
-        scrollController.offset + context.height * 0.25,
-        duration: const Duration(milliseconds: 200),
-        curve: Curves.ease,
-      );
-    } else if (forward == false) {
-      scrollController.animateTo(
-        scrollController.offset - context.height * 0.25,
-        duration: const Duration(milliseconds: 200),
-        curve: Curves.ease,
-      );
+    if (forward != null) {
+      final isLargeStep = key == LogicalKeyboardKey.space ||
+          key == LogicalKeyboardKey.pageDown ||
+          key == LogicalKeyboardKey.pageUp;
+      final viewport = isVertical ? context.height : context.width;
+      final step = viewport * (isLargeStep ? 0.8 : 0.28);
+      smoothTo(forward ? step : -step, allowChapterSwitch: true);
     }
   }
 

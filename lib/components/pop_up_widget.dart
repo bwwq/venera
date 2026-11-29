@@ -5,6 +5,29 @@ class PopUpWidget<T> extends PopupRoute<T> {
 
   final Widget widget;
 
+  final _innerNavigatorKey = GlobalKey<NavigatorState>();
+
+  bool _handleInnerBack() {
+    final nav = _innerNavigatorKey.currentState;
+    if (nav != null && nav.canPop()) {
+      nav.maybePop();
+      return true;
+    }
+    return false;
+  }
+
+  @override
+  void install() {
+    super.install();
+    App.registerBackHandler(_handleInnerBack);
+  }
+
+  @override
+  void dispose() {
+    App.unregisterBackHandler(_handleInnerBack);
+    super.dispose();
+  }
+
   @override
   Color? get barrierColor => Colors.black54;
 
@@ -17,8 +40,10 @@ class PopUpWidget<T> extends PopupRoute<T> {
   @override
   Widget buildPage(BuildContext context, Animation<double> animation,
       Animation<double> secondaryAnimation) {
-    var height = MediaQuery.of(context).size.height * 0.9;
-    bool showPopUp = MediaQuery.of(context).size.width > 500;
+    final size = MediaQuery.of(context).size;
+    final height = (size.height - 48).clamp(320.0, size.height * 0.88);
+    final bool showPopUp = size.width > 500;
+    final double popupWidth = (size.width * 0.55).clamp(500.0, 720.0);
     Widget body = PopupIndicatorWidget(
       child: Container(
         decoration: showPopUp
@@ -34,10 +59,11 @@ class PopUpWidget<T> extends PopupRoute<T> {
               )
             : null,
         clipBehavior: showPopUp ? Clip.antiAlias : Clip.none,
-        width: showPopUp ? 500 : double.infinity,
+        width: showPopUp ? popupWidth : double.infinity,
         height: showPopUp ? height : double.infinity,
         child: ClipRect(
           child: Navigator(
+            key: _innerNavigatorKey,
             onGenerateRoute: (settings) => MaterialPageRoute(
               builder: (context) => widget,
             ),

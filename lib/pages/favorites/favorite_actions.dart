@@ -9,11 +9,24 @@ Future<void> newFolder() async {
         String? error;
 
         return StatefulBuilder(builder: (context, setState) {
+          void submit() {
+            var e = validateFolderName(controller.text);
+            if (e != null) {
+              setState(() {
+                error = e;
+              });
+            } else {
+              LocalFavoritesManager().createFolder(controller.text);
+              context.pop();
+            }
+          }
+
           return ContentDialog(
             title: "New Folder".tl,
             content: Column(
               children: [
                 TextField(
+                  autofocus: true,
                   controller: controller,
                   decoration: InputDecoration(
                     hintText: "Folder Name".tl,
@@ -26,6 +39,7 @@ Future<void> newFolder() async {
                       });
                     }
                   },
+                  onSubmitted: (_) => submit(),
                 ),
               ],
             ).paddingHorizontal(16),
@@ -46,17 +60,7 @@ Future<void> newFolder() async {
                 },
               ).paddingRight(4),
               FilledButton(
-                onPressed: () {
-                  var e = validateFolderName(controller.text);
-                  if (e != null) {
-                    setState(() {
-                      error = e;
-                    });
-                  } else {
-                    LocalFavoritesManager().createFolder(controller.text);
-                    context.pop();
-                  }
-                },
+                onPressed: submit,
                 child: Text("Create".tl),
               ),
             ],

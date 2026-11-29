@@ -123,4 +123,7 @@ class ReaderImageProvider
 
   @override
   String get key => "$imageKey@$sourceKey@$cid@$eid@$enableResize";
+
+  @override
+  String get cacheKey => "$imageKey@$sourceKey@$cid@$eid";
 }
