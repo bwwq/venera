@@ -186,6 +186,8 @@ class _ReaderState extends State<Reader>
 
   var focusNode = FocusNode();
 
+  final _scaffoldKey = GlobalKey<_ReaderScaffoldState>();
+
   @override
   void initState() {
     page = widget.initialPage ?? 1;
@@ -240,14 +242,12 @@ class _ReaderState extends State<Reader>
       fullscreen();
       return true;
     }
-    try {
-      final scaffold = GlobalState.find<_ReaderScaffoldState>();
-      if (scaffold.isOpen) {
-        scaffold.openOrClose();
-        focusNode.requestFocus();
-        return true;
-      }
-    } catch (_) {}
+    final scaffold = _scaffoldKey.currentState;
+    if (scaffold != null && scaffold.isOpen) {
+      scaffold.openOrClose();
+      focusNode.requestFocus();
+      return true;
+    }
     return false;
   }
 
@@ -332,6 +332,7 @@ class _ReaderState extends State<Reader>
             OverlayEntry(
               builder: (context) {
                 return _ReaderScaffold(
+                  key: _scaffoldKey,
                   child: _ReaderGestureDetector(
                     child: _ReaderImages(key: Key(chapter.toString())),
                   ),

@@ -1,7 +1,7 @@
 part of 'reader.dart';
 
 class _ReaderScaffold extends StatefulWidget {
-  const _ReaderScaffold({required this.child});
+  const _ReaderScaffold({super.key, required this.child});
 
   final Widget child;
 
@@ -193,7 +193,11 @@ class _ReaderScaffoldState extends State<_ReaderScaffold> {
           child: Row(
             children: [
               const SizedBox(width: 8),
-              const BackButton(),
+              BackButton(
+                onPressed: () {
+                  Navigator.of(context).pop();
+                },
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: epName == null ? Text(
