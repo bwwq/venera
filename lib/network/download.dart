@@ -205,10 +205,19 @@ class ImagesDownloadTask extends DownloadTask with _TransferSpeedMixin {
       (appdata.settings["downloadThreads"] as num).toInt();
 
   void _scheduleTasks() {
+    if (!_isRunning) {
+      return;
+    }
     var images = _images![_images!.keys.elementAt(_chapter)]!;
+    var maxConcurrent = _maxConcurrentTasks < 1 ? 1 : _maxConcurrentTasks;
+    var maxLookahead = maxConcurrent * 3;
+    var windowEnd = _index + maxLookahead;
+    if (windowEnd > images.length) {
+      windowEnd = images.length;
+    }
     var downloading = 0;
-    for (var i = _index; i < images.length; i++) {
-      if (downloading >= _maxConcurrentTasks) {
+    for (var i = _index; i < windowEnd; i++) {
+      if (downloading >= maxConcurrent) {
         return;
       }
       if (tasks[i] != null) {
@@ -242,7 +251,7 @@ class ImagesDownloadTask extends DownloadTask with _TransferSpeedMixin {
       );
       tasks[i] = task;
       task.wait().then((task) {
-        if (task.isComplete) {
+        if (task.isComplete && _isRunning) {
           _scheduleTasks();
         }
       });
@@ -470,6 +479,7 @@ class ImagesDownloadTask extends DownloadTask with _TransferSpeedMixin {
           return;
         }
         _cooldownRetries = 0;
+        tasks.remove(_index);
         _index++;
         _downloadedCount++;
         _message = "$_downloadedCount/$_totalCount";
@@ -678,7 +688,52 @@ class _ImageDownloadWrapper {
     return !isCancelled;
   }
 
+  static const _knownImageExts = ['.webp', '.jpg', '.jpeg', '.png', '.gif', '.avif'];
+
+  Future<bool> _hasValidExistingImage() async {
+    for (var ext in _knownImageExts) {
+      var candidate = saveTo.joinFile("$index$ext");
+      try {
+        if (!candidate.existsSync()) {
+          continue;
+        }
+        var bytes = await candidate.readAsBytes();
+        if (bytes.length < 16) {
+          continue;
+        }
+        var detected = detectFileType(bytes.sublist(0, 16));
+        if (detected.mime.startsWith('image/')) {
+          return true;
+        }
+      } catch (_) {
+        continue;
+      }
+    }
+    return false;
+  }
+
+  Future<void> _writeImageAtomically(Uint8List bytes, String ext) async {
+    var target = saveTo.joinFile("$index$ext");
+    if (saveTo is AndroidDirectory) {
+      await target.writeAsBytes(bytes);
+      return;
+    }
+    var tmp = saveTo.joinFile("$index$ext.tmp");
+    try {
+      await tmp.writeAsBytes(bytes, flush: true);
+      await tmp.rename(target.path);
+    } catch (_) {
+      await target.writeAsBytes(bytes, flush: true);
+      await tmp.deleteIgnoreError();
+    }
+  }
+
   void start() async {
+    if (await _hasValidExistingImage()) {
+      isComplete = true;
+      _completeAll();
+      return;
+    }
     var attempt = 0;
     while (!isCancelled) {
       int lastBytes = 0;
@@ -693,8 +748,7 @@ class _ImageDownloadWrapper {
           lastBytes = p.currentBytes;
           if (p.imageBytes != null) {
             var fileType = detectFileType(p.imageBytes!);
-            var file = saveTo.joinFile("$index${fileType.ext}");
-            await file.writeAsBytes(p.imageBytes!);
+            await _writeImageAtomically(p.imageBytes!, fileType.ext);
             isComplete = true;
             _completeAll();
             return;

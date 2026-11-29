@@ -42,6 +42,12 @@ try {
     $targetSo = Join-Path $appDir "data\app.so"
     Copy-Item $builtSo $targetSo -Force
     Write-Host "Deployed app.so -> $targetSo"
+    $builtTl = Join-Path $outDir "flutter_assets\assets\translation.json"
+    $targetTl = Join-Path $appDir "data\flutter_assets\assets\translation.json"
+    if (Test-Path $builtTl) {
+      Copy-Item $builtTl $targetTl -Force
+      Write-Host "Deployed translation.json -> $targetTl"
+    }
   }
 
   if ($SyncSource) {

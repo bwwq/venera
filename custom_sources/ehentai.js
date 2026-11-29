@@ -30,7 +30,28 @@ class Ehentai extends ComicSource {
         thumbs: new Map(),
         keys: new Map(),
         inFlight: new Map(),
+        badHosts: new Map(),
         lastApiAt: 0,
+    }
+
+    _extractHost(url) {
+        if (typeof url !== 'string') return null
+        let m = /^https?:\/\/([^\/]+)/i.exec(url)
+        return m ? m[1].toLowerCase() : null
+    }
+
+    _markBadHost(url) {
+        let host = this._extractHost(url)
+        if (!host) return
+        // Only track dynamic H@H/image hosts, never blacklist main site domains
+        if (host === 'e-hentai.org' || host === 'exhentai.org') return
+        this._cacheSet(this._runtimeCache.badHosts, host, true, 120)
+    }
+
+    _isBadHost(url) {
+        let host = this._extractHost(url)
+        if (!host) return false
+        return this._cacheGet(this._runtimeCache.badHosts, host, 10 * 60 * 1000) === true
     }
 
     _sleep(ms) {
@@ -1210,9 +1231,25 @@ class Ehentai extends ComicSource {
                     if (imgUrl.includes('/img/509.gif') || imgUrl.includes('/img/509s.gif')) {
                         throw "Image quota exceeded (509)"
                     }
+                    let nextNl = json.s ? json.s.toString() : null
+                    // Proactively skip recently failed H@H hosts without wasting a 500 round-trip
+                    if (!activeNl && nextNl && this._isBadHost(imgUrl)) {
+                        let switched = await this._postApiWithRetry({
+                            'gid': this.parseUrl(comicId).id,
+                            "imgkey": key.imageKeys[page],
+                            "method": "imagedispatch",
+                            "page": page + 1,
+                            "mpvkey": key.mpvkey,
+                            "nl": nextNl,
+                        })
+                        if (switched && switched.i && !switched.i.toString().includes('/img/509')) {
+                            imgUrl = switched.i.toString()
+                            nextNl = switched.s ? switched.s.toString() : nextNl
+                        }
+                    }
                     return {
                         url: imgUrl,
-                        nl: json.s ? json.s.toString() : null,
+                        nl: nextNl,
                         fullUrl: null,
                     }
                 } else {
@@ -1257,6 +1294,14 @@ class Ehentai extends ComicSource {
                         throw "Image quota exceeded (509)"
                     }
                     let fullMatch = /href="(https?:\/\/(?:e-|ex)hentai\.org\/fullimg\/[^"]+)"/i.exec(i6)
+                    // Proactively skip known bad H@H host via HTML ?nl= switch
+                    if (nextNl && this._isBadHost(imgUrl)) {
+                        try {
+                            return await getImageFromPageHtml(url, nextNl)
+                        } catch (_) {
+                            // Fall back to original URL if proactive switch fails
+                        }
+                    }
                     return {
                         url: imgUrl,
                         nl: nextNl,
@@ -1282,6 +1327,7 @@ class Ehentai extends ComicSource {
 
             let nextAttempt = state.attempt + 1
             let onLoadFailed = async () => {
+                this._markBadHost(res.url)
                 await this._sleep(this._backoffMs(nextAttempt - 1, 1500, 10000))
                 if (nextAttempt >= 4 && res.fullUrl) {
                     return {

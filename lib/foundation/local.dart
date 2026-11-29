@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io' show Platform;
 import 'dart:isolate';
 
 import 'package:flutter/widgets.dart' show ChangeNotifier;
@@ -15,6 +14,7 @@ import 'package:venera/pages/reader/reader.dart';
 import 'package:venera/utils/io.dart';
 
 import 'app.dart';
+import 'appdata.dart';
 import 'history.dart';
 
 class LocalComic with HistoryMixin implements Comic {
@@ -582,10 +582,23 @@ class LocalManager with ChangeNotifier {
     }
   }
 
-  Future<void> saveCurrentDownloadingTasks() async {
-    var tasks = downloadingTasks.map((e) => e.toJson()).toList();
-    await File(FilePath.join(App.dataPath, 'downloading_tasks.json'))
-        .writeAsString(jsonEncode(tasks));
+  Future<void> _saveQueue = Future<void>.value();
+
+  Future<void> saveCurrentDownloadingTasks() {
+    final encoded = jsonEncode(downloadingTasks.map((e) => e.toJson()).toList());
+    _saveQueue = _saveQueue.then((_) async {
+      final targetPath = FilePath.join(App.dataPath, 'downloading_tasks.json');
+      final tmpFile = File('$targetPath.tmp');
+      try {
+        await tmpFile.writeAsString(encoded, flush: true);
+        await tmpFile.rename(targetPath);
+      } catch (e, s) {
+        Log.error("LocalManager", "Atomic save failed, falling back: $e", s);
+        await File(targetPath).writeAsString(encoded, flush: true);
+        await tmpFile.deleteIgnoreError();
+      }
+    });
+    return _saveQueue;
   }
 
   void restoreDownloadingTasks() {
@@ -599,8 +612,10 @@ class LocalManager with ChangeNotifier {
             downloadingTasks.add(task);
           }
         }
-        if (Platform.environment['VENERA_AUTO_RESUME'] == '1' &&
-            downloadingTasks.isNotEmpty) {
+        final autoResume =
+            appdata.settings['autoResumeDownloadOnStart'] == true ||
+                Platform.environment['VENERA_AUTO_RESUME'] == '1';
+        if (autoResume && downloadingTasks.isNotEmpty) {
           Future.delayed(const Duration(seconds: 2), () {
             if (downloadingTasks.isNotEmpty &&
                 downloadingTasks.first.isPaused) {
@@ -609,7 +624,11 @@ class LocalManager with ChangeNotifier {
           });
         }
       } catch (e) {
-        file.delete();
+        try {
+          file.renameSync('${file.path}.corrupt');
+        } catch (_) {
+          file.delete();
+        }
         Log.error("LocalManager", "Failed to restore downloading tasks: $e");
       }
     }

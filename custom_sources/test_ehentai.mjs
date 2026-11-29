@@ -142,10 +142,19 @@ assert.equal(retry1.url, 'https://new-node.hath.network:8443/switched.webp', `Ex
 assert.ok(getCalls.some(c => c.url.includes('?nl=nl-4')), 'Expected HTML GET with ?nl=nl-4');
 assert.ok(sleepLog.some(ms => ms >= 1500), 'Expected backoff in onLoadFailed');
 
+// Test 4: badHosts blacklist proactively skips recently failed H@H host on next page
+getCalls = [];
+const resProactive = await eh.comic.onImageLoad('1', 'https://exhentai.org/g/123/abc/', null);
+assert.equal(resProactive.url, 'https://new-node.hath.network:8443/switched.webp', `Expected proactive skip of bad host, got ${resProactive.url}`);
+assert.ok(getCalls.some(c => c.url.includes('?nl=')), 'Expected proactive HTML ?nl= switch');
+
+// Test 5: expired showkey automatically invalidates cache and refreshes key
+eh._runtimeCache.badHosts.clear();
 apiMode = 'expiredKey';
 const res4 = await eh.comic.onImageLoad('0', 'https://exhentai.org/g/123/abc/', null);
 assert.ok(res4.url.includes('sk_v2'), `Expected refreshed key sk_v2, got ${res4.url}`);
 
+// Test 6: 509.gif quota image rejected instead of silently saved
 apiMode = 'quota509';
 let caught509 = false;
 try {

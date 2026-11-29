@@ -84,13 +84,17 @@ class MyLogInterceptor implements Interceptor {
     } else {
       content = response.data.toString();
     }
+    final isOk = response.statusCode != null && response.statusCode! < 400;
+    const maxOkContentLen = 512;
+    if (isOk && content.length > maxOkContentLen) {
+      content =
+          "${content.substring(0, maxOkContentLen)}... <truncated ${content.length} chars>";
+    }
     Log.addLog(
-        (response.statusCode != null && response.statusCode! < 400)
-            ? LogLevel.info
-            : LogLevel.error,
+        isOk ? LogLevel.info : LogLevel.error,
         "Network",
         "Response ${response.realUri.toString()} ${response.statusCode}\n"
-            "headers:\n$headers\n$content");
+            "${isOk ? '' : 'headers:\n$headers\n'}$content");
     handler.next(response);
   }
 

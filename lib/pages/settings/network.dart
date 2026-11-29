@@ -28,6 +28,10 @@ class _NetworkSettingsState extends State<NetworkSettings> {
           min: 1,
           max: 16,
         ).toSliver(),
+        _SwitchSetting(
+          title: "Auto Resume Downloads On Start".tl,
+          settingKey: 'autoResumeDownloadOnStart',
+        ).toSliver(),
       ],
     );
   }

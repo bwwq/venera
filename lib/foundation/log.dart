@@ -26,6 +26,8 @@ class Log {
 
   static const maxLogNumber = 500;
 
+  static const maxLogFileBytes = 2 * 1024 * 1024; // 2 MB per log file
+
   static bool ignoreLimitation = false;
 
   static bool isMuted = false;
@@ -40,17 +42,48 @@ class Log {
 
   static IOSink? _file;
 
+  static File? _logFileRef;
+
+  static int _writtenBytes = 0;
+
+  static void _openLogFile() {
+    Directory dir;
+    if (App.isAndroid) {
+      dir = Directory(App.externalStoragePath!);
+    } else {
+      dir = Directory(App.dataPath);
+    }
+    _logFileRef = dir.joinFile("logs.txt");
+    _file = _logFileRef!.openWrite();
+    _writtenBytes = 0;
+  }
+
+  static void _rotateLogFileIfNeeded(int incomingBytes) {
+    if (_file == null || _logFileRef == null) return;
+    _writtenBytes += incomingBytes;
+    if (_writtenBytes < maxLogFileBytes) return;
+    final oldSink = _file;
+    _file = null;
+    _writtenBytes = 0;
+    try {
+      oldSink?.close();
+      final backup = File("${_logFileRef!.path}.old");
+      if (backup.existsSync()) {
+        backup.deleteSync();
+      }
+      if (_logFileRef!.existsSync()) {
+        _logFileRef!.renameSync(backup.path);
+      }
+    } catch (_) {
+      // Ignore rotation failures and reopen fresh file.
+    }
+    _file = _logFileRef!.openWrite();
+  }
+
   static void addLog(LogLevel level, String title, String content) {
     if (isMuted) return;
     if (_file == null && App.isInitialized) {
-      Directory dir;
-      if (App.isAndroid) {
-        dir = Directory(App.externalStoragePath!);
-      } else {
-        dir = Directory(App.dataPath);
-      }
-      var file = dir.joinFile("logs.txt");
-      _file = file.openWrite();
+      _openLogFile();
     }
 
     if (!ignoreLimitation && content.length > maxLogLength) {
@@ -75,8 +108,10 @@ class Log {
     }
 
     _logs.add(newLog);
-    if(_file != null) {
-      _file!.write(newLog.toString());
+    if (_file != null) {
+      final entry = newLog.toString();
+      _rotateLogFileIfNeeded(entry.length);
+      _file?.write(entry);
     }
     if (_logs.length > maxLogNumber) {
       var res = _logs.remove(
