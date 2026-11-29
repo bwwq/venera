@@ -221,12 +221,20 @@ abstract class ImageDownloader {
         );
         return;
       } catch (e) {
-        if (retryLimit < 0 || onLoadFailed == null) {
+        if (retryLimit <= 0 || onLoadFailed == null) {
           rethrow;
         }
-        var newConfig = await onLoadFailed();
-        (configs['onLoadFailed'] as JSInvokable).free();
-        onLoadFailed = null;
+        final failedHandler = configs['onLoadFailed'];
+        Map<String, dynamic>? newConfig;
+        try {
+          await Future.delayed(const Duration(milliseconds: 400));
+          newConfig = await onLoadFailed();
+        } finally {
+          if (failedHandler is JSInvokable) {
+            failedHandler.free();
+          }
+          onLoadFailed = null;
+        }
         if (newConfig == null) {
           rethrow;
         }
@@ -234,7 +242,11 @@ abstract class ImageDownloader {
         retryLimit--;
       } finally {
         if (onLoadFailed != null) {
-          (configs['onLoadFailed'] as JSInvokable).free();
+          final failedHandler = configs['onLoadFailed'];
+          if (failedHandler is JSInvokable) {
+            failedHandler.free();
+          }
+          onLoadFailed = null;
         }
       }
     }

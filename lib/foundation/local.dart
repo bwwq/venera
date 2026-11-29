@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io' show Platform;
 import 'dart:isolate';
 
 import 'package:flutter/widgets.dart' show ChangeNotifier;
@@ -504,7 +505,58 @@ class LocalManager with ChangeNotifier {
     downloadingTasks.remove(task);
     notifyListeners();
     saveCurrentDownloadingTasks();
-    downloadingTasks.firstOrNull?.resume();
+    final nextTask = downloadingTasks.firstWhere(
+      (t) => !t.isError,
+      orElse: () => downloadingTasks.firstOrNull ?? task,
+    );
+    if (downloadingTasks.contains(nextTask) && !nextTask.isError) {
+      if (downloadingTasks.first != nextTask) {
+        downloadingTasks.remove(nextTask);
+        downloadingTasks.insert(0, nextTask);
+        notifyListeners();
+        saveCurrentDownloadingTasks();
+      }
+      nextTask.resume();
+    }
+  }
+
+  /// Called when [task] exhausts all retries and enters error state.
+  /// If other runnable tasks exist in the queue, move the failed task to the
+  /// end so it does not block the rest of the queue.
+  void onTaskError(DownloadTask task) {
+    if (!downloadingTasks.contains(task)) {
+      return;
+    }
+    final hasOtherRunnable = downloadingTasks.any((t) => t != task && !t.isError);
+    if (hasOtherRunnable && downloadingTasks.first == task) {
+      downloadingTasks.remove(task);
+      downloadingTasks.add(task);
+      notifyListeners();
+      saveCurrentDownloadingTasks();
+      downloadingTasks.first.resume();
+    } else {
+      notifyListeners();
+      saveCurrentDownloadingTasks();
+    }
+  }
+
+  void retryFailedTasks() {
+    final failedIndex = downloadingTasks.indexWhere((t) => t.isError);
+    if (failedIndex == -1) {
+      return;
+    }
+    final failedTask = downloadingTasks[failedIndex];
+    if (downloadingTasks.first != failedTask) {
+      final oldFirst = downloadingTasks.first;
+      if (!oldFirst.isPaused && !oldFirst.isError) {
+        oldFirst.pause();
+      }
+      downloadingTasks.removeAt(failedIndex);
+      downloadingTasks.insert(0, failedTask);
+      notifyListeners();
+      saveCurrentDownloadingTasks();
+    }
+    downloadingTasks.first.resume();
   }
 
   void removeTask(DownloadTask task) {
@@ -515,8 +567,11 @@ class LocalManager with ChangeNotifier {
 
   void moveToFirst(DownloadTask task) {
     if (downloadingTasks.first != task) {
-      var shouldResume = !downloadingTasks.first.isPaused;
-      downloadingTasks.first.pause();
+      var oldFirst = downloadingTasks.first;
+      var shouldResume = !oldFirst.isPaused || oldFirst.isError;
+      if (!oldFirst.isPaused && !oldFirst.isError) {
+        oldFirst.pause();
+      }
       downloadingTasks.remove(task);
       downloadingTasks.insert(0, task);
       notifyListeners();
@@ -544,6 +599,15 @@ class LocalManager with ChangeNotifier {
             downloadingTasks.add(task);
           }
         }
+        if (Platform.environment['VENERA_AUTO_RESUME'] == '1' &&
+            downloadingTasks.isNotEmpty) {
+          Future.delayed(const Duration(seconds: 2), () {
+            if (downloadingTasks.isNotEmpty &&
+                downloadingTasks.first.isPaused) {
+              downloadingTasks.first.resume();
+            }
+          });
+        }
       } catch (e) {
         file.delete();
         Log.error("LocalManager", "Failed to restore downloading tasks: $e");
@@ -552,7 +616,11 @@ class LocalManager with ChangeNotifier {
   }
 
   void addTask(DownloadTask task) {
-    downloadingTasks.add(task);
+    if (downloadingTasks.isNotEmpty && downloadingTasks.first.isError) {
+      downloadingTasks.insert(0, task);
+    } else {
+      downloadingTasks.add(task);
+    }
     notifyListeners();
     saveCurrentDownloadingTasks();
     downloadingTasks.first.resume();

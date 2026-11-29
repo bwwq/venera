@@ -16,6 +16,7 @@ import 'package:venera/utils/file_type.dart';
 import 'package:venera/utils/io.dart';
 import 'package:zip_flutter/zip_flutter.dart';
 
+import 'download_retry.dart';
 import 'file_downloader.dart';
 
 abstract class DownloadTask with ChangeNotifier {
@@ -25,6 +26,8 @@ abstract class DownloadTask with ChangeNotifier {
   bool get isError;
 
   bool get isPaused;
+
+  bool get isRetrying => false;
 
   /// bytes per second
   int get speed;
@@ -139,24 +142,29 @@ class ImagesDownloadTask extends DownloadTask with _TransferSpeedMixin {
   @override
   String get message => _message;
 
-  @override
-  void pause() {
-    if (isPaused) {
-      return;
-    }
-    _isRunning = false;
-    _message = "Paused";
-    _currentSpeed = 0;
-    var shouldMove = <int>[];
+  void _cancelPendingImageTasks() {
+    var shouldRemove = <int>[];
     for (var entry in tasks.entries) {
       if (!entry.value.isComplete) {
         entry.value.cancel();
-        shouldMove.add(entry.key);
+        shouldRemove.add(entry.key);
       }
     }
-    for (var i in shouldMove) {
+    for (var i in shouldRemove) {
       tasks.remove(i);
     }
+  }
+
+  @override
+  void pause() {
+    if (!_isRunning) {
+      return;
+    }
+    _isRunning = false;
+    _isRetrying = false;
+    _message = "Paused";
+    _currentSpeed = 0;
+    _cancelPendingImageTasks();
     stopRecorder();
     notifyListeners();
   }
@@ -167,6 +175,10 @@ class ImagesDownloadTask extends DownloadTask with _TransferSpeedMixin {
   bool _isRunning = false;
 
   bool _isError = false;
+
+  bool _isRetrying = false;
+
+  int _cooldownRetries = 0;
 
   String _message = "Fetching comic info...";
 
@@ -238,10 +250,30 @@ class ImagesDownloadTask extends DownloadTask with _TransferSpeedMixin {
     }
   }
 
+  Future<bool> _waitForCooldown(Duration duration) async {
+    _isRetrying = true;
+    var remaining = duration.inSeconds;
+    while (remaining > 0 && _isRunning) {
+      _message = "Retrying in ${remaining}s... ($_downloadedCount/$_totalCount)";
+      notifyListeners();
+      await Future.delayed(const Duration(seconds: 1));
+      remaining--;
+    }
+    _isRetrying = false;
+    if (!_isRunning) {
+      return false;
+    }
+    _message = "$_downloadedCount/$_totalCount";
+    notifyListeners();
+    return true;
+  }
+
   @override
   void resume() async {
     if (_isRunning) return;
     _isError = false;
+    _isRetrying = false;
+    _cooldownRetries = 0;
     _message = "Resuming...";
     _isRunning = true;
     notifyListeners();
@@ -250,14 +282,17 @@ class ImagesDownloadTask extends DownloadTask with _TransferSpeedMixin {
     if (comic == null) {
       _message = "Fetching comic info...";
       notifyListeners();
-      var res = await _runWithRetry(() async {
-        var r = await source.loadComicInfo!(comicId);
-        if (r.error) {
-          throw r.errorMessage!;
-        } else {
-          return r.data;
-        }
-      });
+      var res = await _runWithRetry(
+        () async {
+          var r = await source.loadComicInfo!(comicId);
+          if (r.error) {
+            throw r.errorMessage!;
+          } else {
+            return r.data;
+          }
+        },
+        shouldContinue: () => _isRunning,
+      );
       if (!_isRunning) {
         return;
       }
@@ -292,22 +327,28 @@ class ImagesDownloadTask extends DownloadTask with _TransferSpeedMixin {
     if (_cover == null) {
       _message = "Downloading cover...";
       notifyListeners();
-      var res = await _runWithRetry(() async {
-        Uint8List? data;
-        await for (var progress
-            in ImageDownloader.loadThumbnail(comic!.cover, source.key)) {
-          if (progress.imageBytes != null) {
-            data = progress.imageBytes;
+      var res = await _runWithRetry(
+        () async {
+          Uint8List? data;
+          await for (var progress
+              in ImageDownloader.loadThumbnail(comic!.cover, source.key)) {
+            if (progress.imageBytes != null) {
+              data = progress.imageBytes;
+            }
           }
-        }
-        if (data == null) {
-          throw "Failed to download cover";
-        }
-        var fileType = detectFileType(data);
-        var file = File(FilePath.join(path!, "cover${fileType.ext}"));
-        file.writeAsBytesSync(data);
-        return "file://${file.path}";
-      });
+          if (data == null) {
+            throw "Failed to download cover";
+          }
+          var fileType = detectFileType(data);
+          var file = File(FilePath.join(path!, "cover${fileType.ext}"));
+          file.writeAsBytesSync(data);
+          return "file://${file.path}";
+        },
+        shouldContinue: () => _isRunning,
+      );
+      if (!_isRunning) {
+        return;
+      }
       if (res.error) {
         Log.error("Download", res.errorMessage!);
         _setError("Error: ${res.errorMessage}");
@@ -323,14 +364,17 @@ class ImagesDownloadTask extends DownloadTask with _TransferSpeedMixin {
       if (comic!.chapters == null) {
         _message = "Fetching image list...";
         notifyListeners();
-        var res = await _runWithRetry(() async {
-          var r = await source.loadComicPages!(comicId, null);
-          if (r.error) {
-            throw r.errorMessage!;
-          } else {
-            return r.data;
-          }
-        });
+        var res = await _runWithRetry(
+          () async {
+            var r = await source.loadComicPages!(comicId, null);
+            if (r.error) {
+              throw r.errorMessage!;
+            } else {
+              return r.data;
+            }
+          },
+          shouldContinue: () => _isRunning,
+        );
         if (!_isRunning) {
           return;
         }
@@ -358,14 +402,17 @@ class ImagesDownloadTask extends DownloadTask with _TransferSpeedMixin {
           }
           _message = "Fetching image list ($cpCount/$totalCpCount)...";
           notifyListeners();
-          var res = await _runWithRetry(() async {
-            var r = await source.loadComicPages!(comicId, i);
-            if (r.error) {
-              throw r.errorMessage!;
-            } else {
-              return r.data;
-            }
-          });
+          var res = await _runWithRetry(
+            () async {
+              var r = await source.loadComicPages!(comicId, i);
+              if (r.error) {
+                throw r.errorMessage!;
+              } else {
+                return r.data;
+              }
+            },
+            shouldContinue: () => _isRunning,
+          );
           if (!_isRunning) {
             return;
           }
@@ -376,6 +423,7 @@ class ImagesDownloadTask extends DownloadTask with _TransferSpeedMixin {
           } else {
             _images![i] = res.data;
             _totalCount += _images![i]!.length;
+            cpCount++;
           }
         }
       }
@@ -388,17 +436,40 @@ class ImagesDownloadTask extends DownloadTask with _TransferSpeedMixin {
       var images = _images![_images!.keys.elementAt(_chapter)]!;
       tasks.clear();
       while (_index < images.length) {
+        if (!_isRunning) {
+          return;
+        }
         _scheduleTasks();
         var task = tasks[_index]!;
         await task.wait();
-        if (isPaused) {
+        if (!_isRunning) {
           return;
         }
         if (task.error != null) {
-          Log.error("Download", task.error.toString());
-          _setError("Error: ${task.error}");
+          final errMsg = task.error!;
+          _cancelPendingImageTasks();
+          tasks.clear();
+          if (DownloadRetryPolicy.isTransientError(errMsg) &&
+              _cooldownRetries < DownloadRetryPolicy.defaultTaskCooldownRetries) {
+            final cooldown =
+                DownloadRetryPolicy.cooldownForRound(_cooldownRetries);
+            _cooldownRetries++;
+            Log.warning(
+              "Download",
+              "Transient error ($errMsg), cooling down ${cooldown.inSeconds}s "
+                  "(round $_cooldownRetries/${DownloadRetryPolicy.defaultTaskCooldownRetries})",
+            );
+            final shouldContinue = await _waitForCooldown(cooldown);
+            if (!shouldContinue) {
+              return;
+            }
+            continue;
+          }
+          Log.error("Download", errMsg);
+          _setError("Error: $errMsg");
           return;
         }
+        _cooldownRetries = 0;
         _index++;
         _downloadedCount++;
         _message = "$_downloadedCount/$_totalCount";
@@ -408,6 +479,8 @@ class ImagesDownloadTask extends DownloadTask with _TransferSpeedMixin {
       _chapter++;
     }
 
+    _isRunning = false;
+    _isRetrying = false;
     LocalManager().completeTask(this);
     stopRecorder();
   }
@@ -420,10 +493,13 @@ class ImagesDownloadTask extends DownloadTask with _TransferSpeedMixin {
 
   void _setError(String message) {
     _isRunning = false;
+    _isRetrying = false;
     _isError = true;
     _message = message;
-    notifyListeners();
+    _cancelPendingImageTasks();
     stopRecorder();
+    notifyListeners();
+    LocalManager().onTaskError(this);
   }
 
   @override
@@ -483,7 +559,10 @@ class ImagesDownloadTask extends DownloadTask with _TransferSpeedMixin {
   bool get isError => _isError;
 
   @override
-  bool get isPaused => !_isRunning;
+  bool get isPaused => !_isRunning && !_isError;
+
+  @override
+  bool get isRetrying => _isRetrying;
 
   @override
   LocalComic toLocalComic() {
@@ -515,16 +594,27 @@ class ImagesDownloadTask extends DownloadTask with _TransferSpeedMixin {
   int get hashCode => Object.hash(comicId, source.key);
 }
 
-Future<Res<T>> _runWithRetry<T>(Future<T> Function() task,
-    {int retry = 3}) async {
+Future<Res<T>> _runWithRetry<T>(
+  Future<T> Function() task, {
+  int retry = 4,
+  bool Function()? shouldContinue,
+}) async {
   for (var i = 0; i < retry; i++) {
+    if (shouldContinue != null && !shouldContinue()) {
+      return Res.error("Cancelled");
+    }
     try {
       return Res(await task());
     } catch (e) {
-      if (i == retry - 1) {
+      if (i == retry - 1 || !DownloadRetryPolicy.isTransientError(e)) {
         return Res.error(e.toString());
       }
-      await Future.delayed(Duration(seconds: i + 1));
+      final delay = DownloadRetryPolicy.backoffDelay(
+        i,
+        base: const Duration(seconds: 1),
+        maxDelay: const Duration(seconds: 15),
+      );
+      await Future.delayed(delay);
     }
   }
   throw UnimplementedError();
@@ -557,56 +647,93 @@ class _ImageDownloadWrapper {
 
   bool isCancelled = false;
 
+  void _completeAll() {
+    for (var c in completers) {
+      if (!c.isCompleted) {
+        c.complete(this);
+      }
+    }
+    completers.clear();
+  }
+
   void cancel() {
     isCancelled = true;
+    _completeAll();
   }
 
   var completers = <Completer<_ImageDownloadWrapper>>[];
 
-  var retry = 3;
+  Future<bool> _delayWithCancel(Duration duration) async {
+    const step = Duration(milliseconds: 250);
+    var elapsed = Duration.zero;
+    while (elapsed < duration) {
+      if (isCancelled) {
+        return false;
+      }
+      final remain = duration - elapsed;
+      final wait = remain < step ? remain : step;
+      await Future.delayed(wait);
+      elapsed += wait;
+    }
+    return !isCancelled;
+  }
 
   void start() async {
-    int lastBytes = 0;
-    try {
-      await for (var p in ImageDownloader.loadComicImageUnwrapped(
-          image, task.source.key, task.comicId, chapter)) {
+    var attempt = 0;
+    while (!isCancelled) {
+      int lastBytes = 0;
+      try {
+        await for (var p in ImageDownloader.loadComicImageUnwrapped(
+            image, task.source.key, task.comicId, chapter)) {
+          if (isCancelled) {
+            _completeAll();
+            return;
+          }
+          task.onData(p.currentBytes - lastBytes);
+          lastBytes = p.currentBytes;
+          if (p.imageBytes != null) {
+            var fileType = detectFileType(p.imageBytes!);
+            var file = saveTo.joinFile("$index${fileType.ext}");
+            await file.writeAsBytes(p.imageBytes!);
+            isComplete = true;
+            _completeAll();
+            return;
+          }
+        }
         if (isCancelled) {
+          _completeAll();
           return;
         }
-        task.onData(p.currentBytes - lastBytes);
-        lastBytes = p.currentBytes;
-        if (p.imageBytes != null) {
-          var fileType = detectFileType(p.imageBytes!);
-          var file = saveTo.joinFile("$index${fileType.ext}");
-          await file.writeAsBytes(p.imageBytes!);
-          isComplete = true;
-          for (var c in completers) {
-            c.complete(this);
+        throw "Empty image stream";
+      } catch (e, s) {
+        if (isCancelled) {
+          _completeAll();
+          return;
+        }
+        Log.error("Download", e.toString(), s);
+        attempt++;
+        final maxRetries = DownloadRetryPolicy.isTransientError(e)
+            ? DownloadRetryPolicy.defaultImageMaxRetries
+            : 1;
+        if (attempt <= maxRetries) {
+          final delay = DownloadRetryPolicy.backoffDelay(attempt - 1);
+          final keepGoing = await _delayWithCancel(delay);
+          if (!keepGoing) {
+            _completeAll();
+            return;
           }
-          completers.clear();
+          continue;
         }
-      }
-    } catch (e, s) {
-      if (isCancelled) {
+        error = e.toString();
+        _completeAll();
         return;
-      }
-      Log.error("Download", e.toString(), s);
-      retry--;
-      if (retry > 0) {
-        start();
-        return;
-      }
-      error = e.toString();
-      for (var c in completers) {
-        if (!c.isCompleted) {
-          c.complete(this);
-        }
       }
     }
+    _completeAll();
   }
 
   Future<_ImageDownloadWrapper> wait() {
-    if (isComplete) {
+    if (isComplete || error != null || isCancelled) {
       return Future.value(this);
     }
     var c = Completer<_ImageDownloadWrapper>();
@@ -681,6 +808,7 @@ class ArchiveDownloadTask extends DownloadTask {
     _message = message;
     notifyListeners();
     Log.error("Download", message);
+    LocalManager().onTaskError(this);
   }
 
   @override
@@ -707,7 +835,7 @@ class ArchiveDownloadTask extends DownloadTask {
   bool get isError => _isError;
 
   @override
-  bool get isPaused => !_isRunning;
+  bool get isPaused => !_isRunning && !_isError;
 
   @override
   String get message => _message;

@@ -76,6 +76,7 @@ class _DownloadingPageState extends State<DownloadingPage> {
       speed = LocalManager().downloadingTasks.first.speed;
     }
     var first = LocalManager().downloadingTasks.firstOrNull;
+    var hasFailedTasks = LocalManager().downloadingTasks.any((t) => t.isError);
     return Container(
       height: 48,
       decoration: BoxDecoration(
@@ -88,14 +89,19 @@ class _DownloadingPageState extends State<DownloadingPage> {
       ),
       child: Row(
         children: [
-          if (first?.isPaused == true)
-            Text(
-              "Paused".tl,
-              style: ts.s18.bold,
-            )
-          else if (first?.isError == true)
+          if (first?.isError == true)
             Text(
               "Error".tl,
+              style: ts.s18.bold.withColor(context.colorScheme.error),
+            )
+          else if (first?.isRetrying == true)
+            Text(
+              "Retrying...".tl,
+              style: ts.s18.bold.withColor(context.colorScheme.primary),
+            )
+          else if (first?.isPaused == true)
+            Text(
+              "Paused".tl,
               style: ts.s18.bold,
             )
           else
@@ -104,7 +110,36 @@ class _DownloadingPageState extends State<DownloadingPage> {
               style: ts.s18.bold,
             ),
           const Spacer(),
-          if (first?.isPaused == true || first?.isError == true)
+          if (hasFailedTasks && first?.isError != true)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: OutlinedButton(
+                child: Row(
+                  children: [
+                    const Icon(Icons.refresh, size: 18),
+                    const SizedBox(width: 4),
+                    Text("Retry".tl),
+                  ],
+                ),
+                onPressed: () {
+                  LocalManager().retryFailedTasks();
+                },
+              ),
+            ),
+          if (first?.isError == true)
+            OutlinedButton(
+              child: Row(
+                children: [
+                  const Icon(Icons.refresh, size: 18),
+                  const SizedBox(width: 4),
+                  Text("Retry".tl),
+                ],
+              ),
+              onPressed: () {
+                first!.resume();
+              },
+            )
+          else if (first?.isPaused == true)
             OutlinedButton(
               child: Row(
                 children: [
@@ -214,6 +249,15 @@ class _DownloadTaskTileState extends State<_DownloadTaskTile> {
                     ),
                     MenuButton(
                       entries: [
+                        if (widget.task.isError)
+                          MenuEntry(
+                            icon: Icons.refresh,
+                            text: "Retry".tl,
+                            onClick: () {
+                              LocalManager().moveToFirst(widget.task);
+                              widget.task.resume();
+                            },
+                          ),
                         MenuEntry(
                           icon: Icons.close,
                           text: "Cancel".tl,
@@ -236,7 +280,9 @@ class _DownloadTaskTileState extends State<_DownloadTaskTile> {
                 if (!widget.task.isPaused || widget.task.isError)
                   Text(
                     widget.task.message,
-                    style: ts.s12,
+                    style: widget.task.isError
+                        ? ts.s12.withColor(context.colorScheme.error)
+                        : ts.s12,
                     maxLines: 3,
                   ),
                 const SizedBox(height: 4),
